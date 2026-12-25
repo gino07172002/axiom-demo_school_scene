@@ -236,6 +236,8 @@ impl Composer<'_> {
             self.probe(&id, at, [width / 2.0, 1.7, -3.75], [width / 2.0, 1.95, 3.8], 1)?;
             first += room.bays;
         }
+        let lamps = &source.corridors.lamps;
+        ensure!(lamps.every > 0, "kit/corridors.json: lamps.every must be at least 1");
         for i in 0..first {
             let kind = floor.corridor.get(&i).map_or("window", String::as_str);
             let kind = source
@@ -246,13 +248,15 @@ impl Composer<'_> {
             let at = frame.child([i as f32 * bay, 0.0, 0.0], 0.0);
             let id = format!("{corridor}/{i}");
             self.place(id.clone(), &kind.mesh, at, true)?;
-            let lamps = &source.corridors.lamps;
             self.lamps(&id, &corridor, &floor.id, lamps, at, i % lamps.every == 0)?;
             for part in &kind.uses {
                 self.usable(&id, &corridor, &corridor, part, at)?;
             }
         }
         let length = first as f32 * bay;
+        if let Some(beyond) = floor.corridor.keys().find(|i| **i >= first) {
+            anyhow::bail!("the corridor has no bay {beyond}: the floor is {first} bays wide");
+        }
         let name = format!("{} 走廊", floor.name);
         self.area(&corridor, &name, &floor.id, frame, [0.0, -0.3, -10.0], [length, 3.4, -7.5]);
         self.probe(&corridor, frame, [length / 2.0, 1.4, -8.79], [length / 2.0, 1.5, 1.23], 2)?;
@@ -280,7 +284,7 @@ impl Composer<'_> {
                     "box_extents": half, "blend_distance": 0.12, "priority": priority,
                     "intensity": 1.0, "diffuse_intensity": 1.6,
                     // Not "on_change": the camera moves the shadow's centre, which counts as a
-                    // change, and every step would bake all probes again. The plugin asks for it.
+                    // change, and every step would bake all probes again. The plugin asks for it. GAP: E-18
                     "refresh": "on_load",
                     "source": {"mode": "scene", "far": 40}
                 }

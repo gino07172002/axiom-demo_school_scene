@@ -1,8 +1,10 @@
 # Frame time of the real window without vsync, with the GPU's clock beside every number: a sample
-# below 1400 MHz does not count (docs/ACCEPTANCE.md, C-1). About a minute. The window must stay in
+# during which it fell below 1400 MHz does not count (docs/ACCEPTANCE.md, C-1). `mcycles` is the
+# GPU's work for a frame, millions of clock cycles, and compares runs at different clocks as long as
+# the GPU is what limits them (`busy` near 100). About a minute. The window must stay in
 # front. Writes acceptance/out/perf/perf.json. A laptop throttles after a few seconds of load:
-# -CoolTo 60 waits (at most three minutes) for a cool GPU; then measure one view at a time.
-param([int]$Port = 4872, [switch]$Release, [double]$Seconds = 3, [int]$CoolTo = 0,
+# -CoolTo 60 waits (at most 40 s) for a cool GPU; then measure one view at a time.
+param([int]$Port = 4872, [switch]$Release, [double]$Seconds = 2, [int]$CoolTo = 0,
     [string[]]$Times = @('morning', 'night'), [string[]]$Levels = @('high', 'low'), [string[]]$Only = @())
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -12,8 +14,15 @@ New-Item -ItemType Directory -Force $out | Out-Null
 # The world in a database of an earlier run may have another format.
 Remove-Item "$out\perf.sqlite*" -ErrorAction SilentlyContinue
 $env:AXIOM_PLAYER_NO_DIALOG = '1'
-function Gpu { (nvidia-smi --query-gpu=clocks.gr,temperature.gpu,clocks_throttle_reasons.active,memory.used --format=csv,noheader,nounits) -split ',\s*' }
-if ($CoolTo) { foreach ($try in 1..60) { if ([int](Gpu)[1] -le $CoolTo) { break }; Start-Sleep 3 } }
+function Heat { [int](nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits) }
+if ($CoolTo) { foreach ($try in 1..20) { if ((Heat) -le $CoolTo) { break }; Start-Sleep 2 } }
+$log = "$out\gpu.csv"
+function GpuLog {
+    $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+    try { $text = (New-Object IO.StreamReader $stream).ReadToEnd() } finally { $stream.Dispose() }
+    # The last line may be half written.
+    @($text -split "`r?`n" | Where-Object { $_ -match '^\d+, \d+, \d+, \d+$' } | ForEach-Object { , [int[]]($_ -split ', ') })
+}
 $game = Start-Process $exe "--db `"$out\perf.sqlite`" --pack `"$root\content\campus`" play --start --port $Port" `
     -PassThru -RedirectStandardOutput "$out\play.out" -RedirectStandardError "$out\play.err"
 $null = $game.Handle
@@ -27,12 +36,27 @@ function School($action, $arguments) {
     $null = Send @{ op = 'command'; command = @{ kind = 'call'; capability = 'school'; action = $action; args = $arguments } }
 }
 function Look { (Send @{ op = 'observe' }).observation }
+# The number of frames at the moment the engine renews it, which it does only now and then. By the
+# wall clock: the game's own time stands still for whatever a frame takes beyond 100 ms.
+function Mark {
+    $old = (Look).frame.frames
+    foreach ($try in 1..40) {
+        $seen = Look
+        if ($seen.frame.frames -ne $old) { break }
+        Start-Sleep -Milliseconds 30
+    }
+    [pscustomobject]@{ at = $watch.Elapsed.TotalSeconds; frames = $seen.frame.frames; seen = $seen }
+}
+$watch = [Diagnostics.Stopwatch]::StartNew()
 $views = @(
     @{ name = 'classroom'; pose = @{ at = @(12.7, 0, -6.7); yaw = 243; pitch = -4 } },
     @{ name = 'corridor'; pose = @{ at = @(21.2, 0, -8.9); yaw = 270; pitch = 0 } },
     @{ name = 'yard'; pose = @{ at = @(-5, 0, -25); yaw = 135; pitch = 2 } }
 )
+$meter = $null
 try {
+    $meter = Start-Process nvidia-smi '--query-gpu=clocks.gr,temperature.gpu,utilization.gpu,memory.used --format=csv,noheader,nounits -lms 200' `
+        -PassThru -WindowStyle Hidden -RedirectStandardOutput $log
     $ready = $false
     foreach ($try in 1..60) {
         Start-Sleep -Milliseconds 500
@@ -52,30 +76,33 @@ try {
             foreach ($view in $views | Where-Object { -not $Only -or $_.name -in $Only }) {
                 School place $view.pose
                 Start-Sleep -Milliseconds 700
-                $a = Look
-                Start-Sleep -Milliseconds ([int]($Seconds * 500))
-                $gpu = Gpu
-                # The engine renews what `observe` says only now and then.
-                foreach ($try in 1..16) {
-                    Start-Sleep -Milliseconds ([int]($Seconds * 125))
-                    $b = Look
-                    if ($b.elapsed_seconds - $a.elapsed_seconds -ge $Seconds) { break }
-                }
-                $span = $b.elapsed_seconds - $a.elapsed_seconds
-                $count = $b.frame.frames - $a.frame.frames
-                $sampled = $span -ge 1 -and $count -ge 10
+                $from = (GpuLog).Count
+                $a = Mark
+                do { Start-Sleep -Milliseconds 200; $b = Mark } until (
+                    $b.at - $a.at -ge 5 * $Seconds -or ($b.at - $a.at -ge $Seconds -and $b.frames - $a.frames -ge 10))
+                $span = $b.at - $a.at
+                $count = $b.frames - $a.frames
+                $gpu = @(GpuLog | Select-Object -Skip $from)
+                $sampled = $count -ge 10 -and $gpu.Count -ge 5
+                $clock = $gpu | ForEach-Object { $_[0] } | Measure-Object -Average -Minimum
+                $ms = if ($sampled) { 1000 * $span / $count }
                 [pscustomobject]@{
                     time = $time; quality = $level; view = $view.name
-                    ms = $(if ($sampled) { [math]::Round(1000 * $span / $count, 1) })
-                    ssao = $(if ($b.render_post.ssao) { $b.render_post.gpu_ms.ssao }); lights = $b.lighting.local_lights
-                    mhz = [int]$gpu[0]; celsius = [int]$gpu[1]; throttle = $gpu[2]; vram_mb = [int]$gpu[3]
-                    valid = $sampled -and [int]$gpu[0] -ge 1400; present = $b.display.present_mode; bakes = $b.ibl.pending_bakes
+                    ms = $(if ($sampled) { [math]::Round($ms, 1) })
+                    mcycles = $(if ($sampled) { [math]::Round($ms * $clock.Average / 1000, 1) })
+                    ssao = $(if ($b.seen.render_post.ssao) { $b.seen.render_post.gpu_ms.ssao }); lights = $b.seen.lighting.local_lights
+                    mhz = [int]$clock.Average; mhz_min = $clock.Minimum
+                    busy = [int]($gpu | ForEach-Object { $_[2] } | Measure-Object -Average).Average
+                    celsius = ($gpu | ForEach-Object { $_[1] } | Measure-Object -Maximum).Maximum
+                    vram_mb = ($gpu | ForEach-Object { $_[3] } | Measure-Object -Maximum).Maximum
+                    valid = $sampled -and $clock.Minimum -ge 1400; present = $b.seen.display.present_mode; bakes = $b.seen.ibl.pending_bakes
                 }
             }
         }
     }
     ConvertTo-Json @($rows) | Set-Content "$out\perf.json" -Encoding utf8
-    $rows | Format-Table -AutoSize | Out-String -Width 200
+    $rows | Format-Table -AutoSize | Out-String -Width 240
 } finally {
+    if ($meter -and -not $meter.HasExited) { $meter.Kill() }
     if (-not $game.HasExited) { $game.Kill(); $game.WaitForExit() }
 }

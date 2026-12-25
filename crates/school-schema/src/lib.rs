@@ -126,6 +126,9 @@ impl Site {
     pub fn validate(&self) -> Result<()> {
         ensure!(!self.times.is_empty(), "school.site needs a time of day");
         ensure!(!self.tour.is_empty(), "school.site needs a tour shot");
+        for t in &self.times {
+            ensure!(t.environment.is_object(), "the environment of {} is not an object", t.id);
+        }
         for s in &self.tour {
             ensure!(
                 s.seconds.is_finite() && s.seconds >= 1.0,
