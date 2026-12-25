@@ -207,6 +207,9 @@ pub struct Kit {
 pub struct Module {
     pub path: String,
     pub triangles: usize,
+    /// Corners of the box around it.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
     pub colliders: Vec<Solid>,
 }
 

@@ -80,6 +80,7 @@ pub fn compose(source: &Source) -> Result<Built> {
             times: p.times.clone(),
             tour: p.tour.clone(),
             lamp_budget: p.lamp_budget,
+            bounds: BTreeMap::new(),
         },
         groups: BTreeMap::new(),
         triangles: 0,
@@ -108,6 +109,7 @@ impl Composer<'_> {
             .get(mesh)
             .with_context(|| format!("the kit has no module {mesh} (run blender/kit.py)"))?;
         self.meshes.insert(mesh.to_owned());
+        self.site.bounds.insert(mesh.to_owned(), [module.min, module.max]);
         self.triangles += module.triangles;
         Ok(json!({"mesh": mesh, "cast_shadow": shadow}))
     }
@@ -277,6 +279,9 @@ impl Composer<'_> {
                 "render.reflection_probe": {
                     "box_extents": half, "blend_distance": 0.12, "priority": priority,
                     "intensity": 1.0, "diffuse_intensity": 1.6,
+                    // Not "on_change": the camera moves the shadow's centre, which counts as a
+                    // change, and every step would bake all probes again. The plugin asks for it.
+                    "refresh": "on_load",
                     "source": {"mode": "scene", "far": 40}
                 }
             }),

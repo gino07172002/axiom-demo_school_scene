@@ -9,17 +9,19 @@ use axiom_runtime::{
     presentation::RenderFrame,
     world::{ActionMap, RuntimeState, RuntimeSystem, FIXED_DT},
 };
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use rapier3d::prelude::ColliderHandle;
 use school_schema::{Interact, Site, Use, CAMERA, INTERACT, SITE, STEPS, SUN};
 use serde_json::{json, Value};
-use std::{any::Any, cmp::Ordering, collections::BTreeMap};
+use std::{any::Any, cmp::Ordering, collections::{BTreeMap, HashMap}};
 
 const REACH: f32 = 2.2;
 /// Seconds of a tour shot that are spent fading in and, again, fading out.
 const FADE: f32 = 0.7;
 /// How long the environment takes to change to another time of day.
 const DUSK: f32 = 2.0;
+/// While the light changes, the probes are baked this often, in seconds.
+const REBAKE: f32 = 0.5;
 
 #[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -97,8 +99,11 @@ pub struct Play {
     pub shot_time: f32,
     walker: Walker,
     sun_slot: usize,
+    camera_slot: usize,
+    /// The box around each entity's mesh, in the entity's space.
+    bounds: HashMap<String, [Vec3; 2]>,
     held: BTreeMap<&'static str, bool>,
-    /// Seconds until the probes are baked again for the new light.
+    /// Seconds for which the light still changes, and the probes with it.
     rebake: Option<f32>,
 }
 
@@ -136,8 +141,15 @@ impl Play {
         }
         let slot = |id: &str| state.compiled.indices.get(id).copied().with_context(|| format!("no entity {id}"));
         let sun_slot = slot(SUN)?;
-        slot(CAMERA)?;
+        let camera_slot = slot(CAMERA)?;
         slot(STEPS)?;
+        let mut bounds = HashMap::new();
+        for entity in &state.compiled.entities {
+            let mesh = entity.components.get("render.static_mesh").and_then(|m| m["mesh"].as_str());
+            if let Some(b) = mesh.and_then(|m| site.bounds.get(m)) {
+                bounds.insert(entity.id.clone(), b.map(Vec3::from));
+            }
+        }
         let mut play = Self {
             lamps: vec![false; site.lamps.len()],
             mode: Mode::Title,
@@ -149,6 +161,8 @@ impl Play {
             shot_time: 0.0,
             walker,
             sun_slot,
+            camera_slot,
+            bounds,
             held: BTreeMap::new(),
             rebake: None,
             site,
@@ -177,7 +191,7 @@ impl Play {
         self.time = index;
         self.apply_time(state)?;
         self.apply_environment(state, seconds)?;
-        self.rebake = Some(seconds);
+        self.rebake = Some(seconds.max(0.1));
         self.apply_lamps(state)
     }
 
@@ -224,20 +238,21 @@ impl Play {
     /// Lit tubes follow the switches. Which lights shine depends on where the viewer is: local
     /// lights pass through walls (GAP: E-02), so indoors only those of the same storey do, and
     /// the budget goes to the nearest.
-    fn apply_lamps(&self, state: &mut RuntimeState) -> Result<()> {
+    fn apply_lamps(&mut self, state: &mut RuntimeState) -> Result<()> {
+        let mut changed = false;
         let eye = self.look().0;
         let here = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
         let mut near: Vec<(f32, &str)> = vec![];
         for (group, on) in self.site.lamps.iter().zip(&self.lamps) {
             for id in &group.lit {
-                set_enabled(state, id, *on)?;
+                changed |= set_enabled(state, id, *on)?;
             }
             let shines = *on && here.map_or(true, |a| a.floor == group.floor);
             for (id, at) in &group.lights {
                 if shines {
                     near.push((eye.distance_squared((*at).into()), id));
                 } else {
-                    set_enabled(state, id, false)?;
+                    changed |= set_enabled(state, id, false)?;
                 }
             }
         }
@@ -247,7 +262,10 @@ impl Play {
             Quality::Low => self.site.lamp_budget.div_ceil(2),
         };
         for (n, (_, id)) in near.into_iter().enumerate() {
-            set_enabled(state, id, n < budget)?;
+            changed |= set_enabled(state, id, n < budget)?;
+        }
+        if changed {
+            self.rebake = Some(self.rebake.unwrap_or(0.0).max(0.1));
         }
         Ok(())
     }
@@ -354,10 +372,13 @@ impl Play {
         }
         self.move_doors(state);
         if let Some(left) = &mut self.rebake {
+            let before = (*left / REBAKE).ceil();
             *left -= FIXED_DT;
+            if (*left / REBAKE).ceil() < before {
+                state.queue_call("render", "bake_probes", json!({}))?;
+            }
             if *left <= 0.0 {
                 self.rebake = None;
-                state.queue_call("render", "bake_probes", json!({}))?;
             }
         }
         self.apply_lamps(state)
@@ -422,12 +443,20 @@ impl Play {
     }
 }
 
-fn set_enabled(state: &mut RuntimeState, id: &str, on: bool) -> Result<()> {
+/// Orders boxes from the eye outwards; a large one counts as further away than a small one.
+fn nearness(eye: Vec3, model: &Mat4, [min, max]: &[Vec3; 2]) -> f32 {
+    let near = model.inverse().transform_point3(eye);
+    near.distance(near.clamp(*min, *max)) + 0.25 * min.distance(*max)
+}
+
+/// True if that changed anything.
+fn set_enabled(state: &mut RuntimeState, id: &str, on: bool) -> Result<bool> {
     // Setting it again costs a scene update, and nearly every step changes nothing.
-    if state.disabled_entities.contains(id) == on {
+    let changes = state.disabled_entities.contains(id) == on;
+    if changes {
         state.set_entity_enabled(id, on)?;
     }
-    Ok(())
+    Ok(changes)
 }
 
 impl RuntimeSystem for Play {
@@ -441,6 +470,14 @@ impl RuntimeSystem for Play {
         if let Err(error) = self.advance(state, input) {
             // Only a full call queue or a poisoned state ends here; the next step tries again.
             eprintln!("school.play: {error:#}");
+        }
+        // The camera's entity goes along: sounds are heard from it, and meshes are culled for it
+        // before `extract` below runs.
+        let (eye, forward, _) = self.look();
+        if let Some(t) = state.transforms[self.camera_slot].as_mut() {
+            let turn = Quat::from_rotation_y(-forward.x.atan2(-forward.z))
+                * Quat::from_rotation_x(forward.y.clamp(-1.0, 1.0).asin());
+            (t.position, t.rotation) = (eye.to_array(), turn.to_array());
         }
     }
     fn command(
@@ -473,5 +510,27 @@ impl RuntimeSystem for Play {
         if let Some(fov) = fov {
             view.camera.projection = axiom_core::Projection::Perspective { fov_degrees: fov };
         }
+        // The engine draws in the order of this list. Near and small things first, so that what
+        // they hide is not lit for nothing: the ground lies below everything. GAP: E-17
+        frame.meshes.sort_by_cached_key(|mesh| {
+            let rank = self.bounds.get(&mesh.id).map_or(f32::MAX, |b| nearness(eye, &mesh.model, b));
+            (rank * 1000.0) as u32
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_hides_comes_before_what_is_hidden() {
+        let eye = Vec3::new(3.0, 1.5, -4.0);
+        let rank = |at: [f32; 3], b: [[f32; 3]; 2]| nearness(eye, &Mat4::from_translation(at.into()), &b.map(Vec3::from));
+        let desks = rank([0.0; 3], [[2.5, 0.0, -7.0], [7.8, 0.8, -0.5]]);
+        let room = rank([0.0; 3], [[0.0, -0.2, -7.6], [9.0, 3.6, 0.1]]);
+        let next_room = rank([9.0, 0.0, 0.0], [[0.0, -0.2, -7.6], [9.0, 3.6, 0.1]]);
+        let ground = rank([0.0; 3], [[-90.0, -0.6, -60.0], [110.0, 1.5, 110.0]]);
+        assert!(desks < room && room < next_room && next_room < ground);
     }
 }

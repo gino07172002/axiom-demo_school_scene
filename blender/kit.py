@@ -111,7 +111,7 @@ def facade_stair():
 def base_bay():
     """The footing below a bay of the ground floor, down into the ground."""
     m = Module("base.bay")
-    for a, b in ((-WALL - 0.03, 0.2), (BACK - 0.2, BACK + WALL + 0.03)):
+    for a, b in ((-WALL - 0.03, 0), (BACK, BACK + WALL + 0.03)):
         m.box(0, a, -0.5, BAY, b, -0.001, "cement", "bottom east west", solid=True)
     for x in (0.0, BAY - 0.22):
         m.box(x, -0.44, -0.5, x + 0.22, -WALL, -0.001, "cement", "bottom north")
@@ -120,7 +120,7 @@ def base_bay():
 
 def base_end(name, side):
     m = Module(name)
-    lo, hi = sorted((-side * 0.05, side * (WALL + 0.03)))
+    lo, hi = sorted((0, side * (WALL + 0.03)))
     m.box(lo, -WALL - 0.03, -0.5, hi, BACK + WALL + 0.03, -0.001, "cement", "bottom", solid=True)
     return m
 
@@ -165,8 +165,8 @@ def corridor_exit():
     window(m, x0, x1, 2.12, 2.6, BACK + 0.07, 2)
     m.solid(x0, BACK + 0.04, 2.12, x1, BACK + 0.1, 2.6)
     for x in (x0, x1 - 0.05):
-        m.box(x, BACK + 0.02, 0, x + 0.05, BACK + 0.12, 2.12, "alu", "top bottom")
-    m.box(x0, BACK, -0.2, x1, out, 0, "terrazzo", "south north", solid=True)
+        m.box(x, BACK + 0.02, 0.008, x + 0.05, BACK + 0.12, 2.12, "alu", "top bottom")
+    m.box(x0, BACK, -0.2, x1, out, 0.008, "terrazzo", "south north", solid=True)
     m.box(x0 - 0.5, out, -0.2, x1 + 0.5, out + 1.5, 0, "cement", "south", solid=True)
     m.ramp(x0 - 0.5, x1 + 0.5, (out + 2.1, -0.16), (out + 1.5, 0.0))
     m.box(x0 - 0.4, out, 2.72, x1 + 0.4, out + 1.7, 2.86, "concrete", "south")
@@ -235,7 +235,7 @@ MODULES["roof.east"] = lambda: roof_end("roof.east", 1)
 def roof_bay():
     m = Module("roof.bay")
     y0, y1 = -WALL, BACK + WALL
-    m.box(0, y0, -0.2, BAY, y1, 0.06, "cement", "east west", solid=True)
+    m.box(0, y0 + 0.02, -0.2, BAY, y1 - 0.02, 0.06, "cement", "east west bottom", solid=True)
     for a, b in ((y0 - 0.1, y0 + 0.08), (y1 - 0.08, y1 + 0.1)):
         m.box(0, a, -0.12, BAY, b, 0.55, "concrete", "east west", solid=True)
         m.box(0, a - 0.03, 0.55, BAY, b + 0.03, 0.6, "alu", "east west bottom")
@@ -258,8 +258,8 @@ DOORS = ((0.42, 2.22), (ROOM - 2.22, ROOM - 0.42))
 def classroom_shell():
     m = Module("classroom.shell")
     y0, y1 = DEPTH - 0.08, DEPTH + 0.08
-    m.box(0, 0, -0.2, ROOM, y1, 0, "floor.wood", "south north", solid=True)
-    m.box(0, 0, CEILING, ROOM, y0, CEILING + 0.05, "ceiling.board", "top")
+    m.box(0, 0, -0.2, ROOM, y1, 0, "floor.wood", "south north east west", solid=True)
+    m.box(0, 0, CEILING, ROOM, y0, CEILING + 0.05, "ceiling.board", "top east west")
     for x0, x1 in ((0, 0.08), (ROOM - 0.08, ROOM)):
         m.box(x0, INTO_FACADE, 0, x1, y0, STOREY, "plaster", "top bottom", solid=True)
     (a0, a1), (b0, b1) = DOORS
@@ -276,8 +276,9 @@ def classroom_shell():
         m.box(x0, y0 - 0.01, OPENING, x1, y1 + 0.01, OPENING + 0.06, "wood")
         window(m, x0, x1, OPENING + 0.06, top, DEPTH, 2, frame="wood", depth=0.12)
         m.solid(x0, DEPTH - 0.05, OPENING, x1, DEPTH + 0.05, top)
-        for x in (x0 - 0.04, x1):
-            m.box(x, y0 - 0.01, 0, x + 0.04, y1 + 0.01, OPENING, "wood", "bottom", turn=True)
+        # The jambs stand a little proud of the plaster beside them on every side.
+        for x in (x0 - 0.04, x1 - 0.012):
+            m.box(x, y0 - 0.01, 0, x + 0.052, y1 + 0.01, OPENING, "wood", "bottom", turn=True)
         m.box(x0, DEPTH - 0.05, 0, x1, DEPTH + 0.05, 0.006, "alu", "bottom")
     # skirting
     m.box(0.08, 0.0, 0, ROOM - 0.08, 0.015, 0.1, "wood.dark", "bottom south")
@@ -292,7 +293,7 @@ def classroom_fit():
     m = Module("classroom.fit")
     w = 0.08
     m.box(w, 1.5, 0, 1.25, 5.9, 0.16, "floor.wood", "bottom west", solid=True)
-    m.box(1.23, 1.5, 0.02, 1.262, 5.9, 0.165, "wood.dark", "bottom")
+    m.box(1.23, 1.495, 0.02, 1.262, 5.905, 0.165, "wood.dark", "bottom")
     y0, y1, z0, z1 = 1.75, 5.65, 0.92, 2.12
     m.box(w, y0, z0, w + 0.03, y1, z1, "chalkboard", "west")
     for a in ((y0 - 0.05, z0 - 0.05, y1 + 0.05, z0), (y0 - 0.05, z1, y1 + 0.05, z1 + 0.05)):
@@ -352,24 +353,26 @@ def classroom_fit():
 
 @module("classroom.desks")
 def classroom_desks():
-    """Six rows of six, facing the blackboard with the windows on the left."""
+    """Six rows of six, facing the blackboard with the windows on the left. The aisles between the
+    columns are for walking: people brush past a desk, so its collider is narrower than its top."""
     m = Module("classroom.desks")
     jitter = random.Random(7)
     for row in range(6):
         for col in range(6):
-            x, y = 2.75 + row * 0.95, 0.75 + col * 1.02
+            x, y = 2.5 + row * 0.92, 0.5 + col * 1.13
             yaw = (jitter.gauss(0, 1.3), x + 0.22, y + 0.32)
-            m.box(x, y, 0.68, x + 0.45, y + 0.65, 0.705, "wood", yaw=yaw)
+            m.box(x, y, 0.68, x + 0.45, y + 0.65, 0.705, "desk", yaw=yaw)
             m.box(x + 0.03, y + 0.05, 0.54, x + 0.42, y + 0.6, 0.555, "steel", yaw=yaw)
             for dy in (0.04, 0.585):
                 for dx in (0.03, 0.395):
                     m.box(x + dx, y + dy, 0.02, x + dx + 0.025, y + dy + 0.025, 0.68, "steel", "top bottom", yaw=yaw)
                 m.box(x, y + dy, 0, x + 0.45, y + dy + 0.025, 0.022, "steel", "bottom", yaw=yaw)
-            m.solid(x, y, 0, x + 0.45, y + 0.65, 0.7)
-            pull = jitter.uniform(0.0, 0.09)
-            x, y, yaw = x + 0.36 + pull, y + 0.135, (jitter.gauss(0, 2.5), x + 0.55, y + 0.32)
-            m.box(x, y, 0.41, x + 0.38, y + 0.38, 0.428, "wood", yaw=yaw)
-            m.box(x + 0.36, y + 0.01, 0.6, x + 0.375, y + 0.37, 0.78, "wood", yaw=yaw)
+            m.solid(x, y + 0.06, 0, x + 0.45, y + 0.59, 0.7)
+            pull = jitter.uniform(0.0, 0.06)
+            m.solid(x + 0.45, y + 0.135, 0, x + 0.63 + pull, y + 0.515, 0.76)
+            x, y, yaw = x + 0.25 + pull, y + 0.135, (jitter.gauss(0, 2.5), x + 0.55, y + 0.32)
+            m.box(x, y, 0.41, x + 0.38, y + 0.38, 0.428, "desk", yaw=yaw)
+            m.box(x + 0.36, y + 0.01, 0.6, x + 0.375, y + 0.37, 0.78, "desk", yaw=yaw)
             for dy in (0.015, 0.345):
                 m.box(x + 0.02, y + dy, 0.0, x + 0.04, y + dy + 0.02, 0.41, "steel", "top bottom", yaw=yaw)
                 m.box(x + 0.34, y + dy, 0.0, x + 0.36, y + dy + 0.02, 0.76, "steel", "bottom", yaw=yaw)
@@ -387,8 +390,10 @@ def battens(name, places, axis, z, lit):
         if not lit:
             m.box(x - half[0], y - half[1], z - 0.05, x + half[0], y + half[1], z, "steel.white", "top")
         for side in (-0.055, 0.055):
-            start = (x - 0.59, y + side, z - 0.075) if axis == "x" else (x + side, y - 0.59, z - 0.075)
-            m.rod(start, axis, 1.18, 0.0165 if lit else 0.016, "tube.on" if lit else "tube.off", 8)
+            # The glow covers the dark tube on every side.
+            half = 0.593 if lit else 0.59
+            start = (x - half, y + side, z - 0.075) if axis == "x" else (x + side, y - half, z - 0.075)
+            m.rod(start, axis, 2 * half, 0.0195 if lit else 0.016, "tube.on" if lit else "tube.off", 8)
     return m
 
 
@@ -559,7 +564,7 @@ def stair_flight():
 def stair_guard():
     """The top storey: a balustrade where no flight goes up."""
     m = Module("stair.guard")
-    x0, x1, y = LANES[0][0] - 0.02, LANES[1][0] - 0.03, FOOT + 0.05
+    x0, x1, y = LANES[0][0], LANES[1][0] - 0.03, FOOT + 0.05
     for h, r, key in ((0.95, 0.028, "wood"), (0.14, 0.016, "steel.white")):
         m.box(x0, y - r, h - r, x1, y + r, h + r, key)
     k = 17
@@ -567,7 +572,7 @@ def stair_guard():
         x = x0 + (x1 - x0) * i / k
         m.box(x - 0.011, y - 0.011, 0.0 if i in (0, k) else 0.14, x + 0.011, y + 0.011, 0.93, "steel.white", "bottom top")
     m.solid(x0, y - 0.05, 0, x1, y + 0.05, 1.1)
-    m.box(x0, FOOT - 0.0, -0.2, x1, FOOT + 0.02, 0.05, "terrazzo", "bottom")
+    m.box(x0, FOOT - 0.01, -0.2, x1, FOOT + 0.02, 0.05, "terrazzo", "bottom")
     m.box(0.08, 0, CEILING, BAY - 0.08, FOOT + 0.55, CEILING + 0.05, "ceiling.board", "top")
     return m
 
@@ -623,7 +628,7 @@ def poster(name, path):
     a, b = 0.515 / 2, 0.728  # B2
     quad = [(-a, -0.003, 0), (a, -0.003, 0), (a, -0.003, b), (-a, -0.003, b)]
     m._face(name, quad, [(0, 0), (1, 0), (1, 1), (0, 1)])
-    m.box(-a, -0.0025, 0, a, 0, b, "paper", "north")
+    m.box(-a, -0.0025, 0, a, 0, b, "paper", "north south")
     return m
 
 

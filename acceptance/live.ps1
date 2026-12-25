@@ -6,6 +6,9 @@ $root = Split-Path $PSScriptRoot -Parent
 $exe = Join-Path $root ("target\{0}\school.exe" -f $(if ($Release) { 'release' } else { 'debug' }))
 $out = Join-Path $root 'acceptance\out\live'
 New-Item -ItemType Directory -Force $out | Out-Null
+# The world in a database of an earlier run may have another format.
+Remove-Item "$out\live.sqlite*" -ErrorAction SilentlyContinue
+$env:AXIOM_WINDOW_SIZE = '1280x720' # what a player starts with (school-app, WINDOW)
 $env:AXIOM_PLAYER_NO_DIALOG = '1'
 $game = Start-Process $exe "--db `"$out\live.sqlite`" --pack `"$root\content\campus`" play --start --port $Port" `
     -PassThru -RedirectStandardOutput "$out\play.out" -RedirectStandardError "$out\play.err"
@@ -45,6 +48,8 @@ try {
     $switch = @{ at = @(6.84, 0, -6.4); yaw = 0; pitch = -23 }
     School place $door; Start-Sleep 1; View 'prompt-door' $door
     School use @{ id = 'A-1F/1-1/door-front' }; Start-Sleep 2; View 'door-open' $door
+    View 'aisle' @{ at = @(9.6, 0, -3.65); yaw = 285; pitch = -18 }
+    View 'door-frame' @{ at = @(8.6, 0, -8.7); yaw = 240; pitch = -8 }
     View 'prompt-switch-day' $switch
     School time @{ id = 'night'; seconds = 1 }; Start-Sleep 3; View 'prompt-switch-night' $switch
     School use @{ id = 'A-1F/1-1/switch' }; Start-Sleep 1; View 'prompt-dark-room' $switch
@@ -54,5 +59,6 @@ try {
     if ($bad) { throw "the game reported: $($bad.Line)" }
     'live run finished'
 } finally {
+    Remove-Item Env:AXIOM_WINDOW_SIZE
     if (-not $game.HasExited) { $game.Kill(); $game.WaitForExit() }
 }

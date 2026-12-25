@@ -3,6 +3,7 @@
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 pub const CAPABILITY: &str = "school";
 pub const SITE: &str = "school.site";
@@ -27,6 +28,8 @@ pub struct Site {
     /// How many lamp lights may shine at once (the engine has no light culling by room,
     /// docs/ENGINE-GAPS.md E-02).
     pub lamp_budget: usize,
+    /// The corners of the box around each mesh, in its own space.
+    pub bounds: BTreeMap<String, [[f32; 3]; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

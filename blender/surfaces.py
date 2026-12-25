@@ -123,16 +123,16 @@ def _wood_floor():
     streak = _unit(np.fft.ifft2(np.fft.fft2(grain) * np.exp(-(k[None, :] * 260) ** 2)).real)
     wear = noise(n, 11, 2, 4)
     v = 0.80 + 0.17 * (tone - 0.5) + 0.32 * (streak - 0.5) + 0.12 * (wear - 0.5)
-    base = _srgb(184, 146, 106) * (v * (1 - 0.55 * gap))[..., None]
+    base = _srgb(158, 116, 82) * (v * (1 - 0.55 * gap))[..., None]
     return _textured("floor.wood", base, streak * 0.25 - gap * 0.9, 0.36 + 0.22 * wear + 0.2 * gap, 0, 1.2, 1)
 
 
-def _grain_wood(name, rgb, rough):
+def _grain_wood(name, rgb, rough, contrast=0.3):
     n = 512
     k = np.fft.fftfreq(n)
     g = np.random.default_rng(len(name)).standard_normal((n, n))
     streak = _unit(np.fft.ifft2(np.fft.fft2(g) * np.exp(-(k[None, :] * 200) ** 2 - (k[:, None] * 5) ** 2)).real)
-    v = 0.9 + 0.3 * (streak - 0.5) + 0.08 * (noise(n, 21) - 0.5)
+    v = 0.9 + contrast * (streak - 0.5) + 0.08 * (noise(n, 21) - 0.5)
     return _textured(name, _srgb(*rgb) * v[..., None], streak * 0.3, rough + 0.15 * streak, 0, 1.0, 1)
 
 
@@ -195,6 +195,8 @@ def build():
     add("terrazzo", _mottled("terrazzo", (168, 163, 152), 0.22, 0.42, 0.4, 77, first=48), 0.8)
     add("wood", _grain_wood("wood", (196, 150, 98), 0.42), 1.0)
     add("wood.dark", _grain_wood("wood.dark", (128, 88, 54), 0.45), 1.0)
+    # Pale laminate: desks stand out from the floor.
+    add("desk", _grain_wood("desk", (232, 214, 178), 0.38, 0.12), 1.0)
     add("ground.sand", _sand(), 0.25)
     add("asphalt", _mottled("asphalt", (92, 91, 90), 0.3, 0.92, 2.4, 81, first=40), 0.5)
     add("curtain", _mottled("curtain", (229, 219, 194), 0.03, 0.95, 0.2, 83, first=60), 1.0)

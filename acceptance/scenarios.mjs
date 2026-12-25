@@ -118,3 +118,10 @@ new Walk()
   .check("/feet/1", "lt", -0.1)
   .check("/area", "eq", null)
   .save("yard");
+
+// Up every aisle between the desks of a classroom, from the back wall to the blackboard.
+const desks = new Walk();
+for (const z of [-0.28, -1.39, -2.52, -3.65, -4.78, -5.91, -7.08]) {
+  desks.call("place", { at: [12.5, 0, z], yaw: -90, pitch: 0 }).wait(5).ahead(340).check("/feet/0", "lt", 6.9);
+}
+desks.save("desks");

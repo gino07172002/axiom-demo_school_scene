@@ -9,6 +9,8 @@ $root = Split-Path $PSScriptRoot -Parent
 $exe = Join-Path $root ("target\{0}\school.exe" -f $(if ($Release) { 'release' } else { 'debug' }))
 $out = Join-Path $root 'acceptance\out\perf'
 New-Item -ItemType Directory -Force $out | Out-Null
+# The world in a database of an earlier run may have another format.
+Remove-Item "$out\perf.sqlite*" -ErrorAction SilentlyContinue
 $env:AXIOM_PLAYER_NO_DIALOG = '1'
 function Gpu { (nvidia-smi --query-gpu=clocks.gr,temperature.gpu,clocks_throttle_reasons.active,memory.used --format=csv,noheader,nounits) -split ',\s*' }
 if ($CoolTo) { foreach ($try in 1..60) { if ([int](Gpu)[1] -le $CoolTo) { break }; Start-Sleep 3 } }
