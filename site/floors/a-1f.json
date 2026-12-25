@@ -1,0 +1,10 @@
+{
+  "id": "A-1F",
+  "name": "本館 1階",
+  "bays": [
+    { "room": "stair", "id": "stair" },
+    { "room": "classroom", "id": "1-1", "sign": "1-1" },
+    { "room": "classroom", "id": "1-2", "sign": "1-2" }
+  ],
+  "corridor": { "0": "exit" }
+}

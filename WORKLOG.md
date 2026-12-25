@@ -1,0 +1,43 @@
+# WORKLOG
+
+## 2026-12-25 — Claude (Opus 5.6) — M1 骨架可玩,推上 GitHub
+
+**做到哪**:M1 的東西都在,而且能玩:兩層校舍西段(4 間教室、走廊、樓梯、後門)、無縫單一世界、標題/導覽/自由移動、門與電燈開關、早晨與夜晚、音樂與音效。
+
+**驗證過**(指令與結果):
+- `cargo test --workspace`:4/4。單元測試抓到走不上 16 cm 教壇,已修(`walk.rs`,靠膠囊圓底爬,不用 rapier 的 autostep)。
+- `scripts/verify.ps1`:door、stairs、switch、yard 4/4。
+- `acceptance/live.ps1`:真實視窗的標題、導覽、開門與開關燈提示、暗房。抓到兩個只有實機才看得到的問題,已修:提示沒有白框(U-01)、HUD 編譯失敗時整個停用但腳本照樣回報成功。
+- `scripts/shots.ps1`:10 機位 × 2 時段,全部看過。
+
+**還沒驗證**:有效條件下的 GPU 時間(C-1)、顯存、聲音實際聽感、不帶參數直接執行 `school.exe`、手按 Esc 與 T。實機約 10–25 FPS,**未達標**;單 SSAO 就 14 ms(E-16)。M1 的對抗自審也還沒做,所以 M1 **還沒結案**。
+
+**下一步**:量 GPU → 降成本 → 自審 → 計畫補記 → M2。
+
+**踩過的坑**:
+- 只用 `cargo build --workspace`;`-p` 的 feature 不同,會重編整個引擎(約 25 分鐘)。
+- 實機截圖時,真實滑鼠會轉動視角;`live.ps1` 在每張圖之前重新定位。
+- AUL 容器的框線要寫 `border_color` + `stroke_width`;`border` 靜默無效,`border_width` 會讓整份 HUD 停用。
+- `agy` 1.6.4 有 Lyria 音樂,但本帳號未開放(X-01);改用 `agy -p` 作曲、本地算繪。更正上一條的「沒有音訊工具」。
+
+**環境**:引擎以 `file:///D:/rust_learn` 的 `53f74aa` 釘住,該 commit 尚未推上 GitHub,別人還不能建置。
+
+## 2026-12-25 — Claude (Opus 5.6) — 研究、規劃、驗收標準
+
+**做到哪**:規劃階段完成,尚未寫任何正式程式。產出:
+- `docs/RESEARCH.md`:對標學校(久喜北陽高校定配置、旧足利西高校定氛圍)、法規尺寸
+- `docs/plan-school.md`:決策、結構、配置、13 個里程碑、風險
+- `docs/ACCEPTANCE.md`:驗收項目、視覺驗收流程、門檻
+- `docs/ENGINE-GAPS.md`:引擎與 UI 缺口(使用者要求持續記錄)
+- `docs/evidence/spike/`:原型截圖與生成素材樣本
+
+**下一步**:等使用者確認計畫,並回覆計畫書第 8 節的兩個問題(是否先補 E-01、E-02;BGM 來源)。確認後開始 M1。本目錄還不是 git repo,M1 第一步要建立。
+
+**踩過的坑**:
+- 本機 MX150 到 74°C 會降到 139 MHz,效能數字差三倍以上。量測前先冷卻到 65°C 以下,每輪間隔 30 秒,並用 `nvidia-smi --query-gpu=clocks.gr,clocks_throttle_reasons.active` 確認旗標沒有 `0x20`。
+- 系統沒有可用的 Python(PATH 上的是 Windows 商店捷徑)。用 Blender 內附的,或 Node。
+- Blender MCP 連線逾時;改用 `D:\rust_learn\.tools\blender\blender-4.5.3-windows-x64\blender.exe` 無頭執行,正常。
+- 引擎的 `docs/lighting.zh-TW.md` 部分過時,以程式碼為準(E-43)。
+- `agy` 沒有音訊工具;codex 出圖品質好,約 2 萬 token 一張。
+
+**環境**:引擎 `53f74aa`(分支 `engine-separation`,只在本機),執行檔 `D:\rust_learn\target\release\axiom.exe`(12/17 建置;之後 `mesh_render`、`lighting`、`ssao`、`static_mesh`、`snapshot` 都沒有改動)。沒有修改引擎或 UI 的 repo。

@@ -1,0 +1,180 @@
+//! What the build tool writes into the world and the plugin reads back: the resource
+//! `school.site` and the component `school.interact`. Engine space: metres, y up, z south.
+use anyhow::{ensure, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const CAPABILITY: &str = "school";
+pub const SITE: &str = "school.site";
+pub const INTERACT: &str = "school.interact";
+pub const SYSTEM: &str = "school.play";
+/// Entities the plugin drives by name.
+pub const CAMERA: &str = "camera";
+pub const SUN: &str = "sun";
+pub const STEPS: &str = "player.steps";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Site {
+    pub title: String,
+    pub spawn: Pose,
+    /// Named volumes; the first that holds a point names it.
+    pub areas: Vec<Area>,
+    pub colliders: Vec<Collider>,
+    pub lamps: Vec<LampGroup>,
+    pub times: Vec<TimeOfDay>,
+    pub tour: Vec<Shot>,
+    /// How many lamp lights may shine at once (the engine has no light culling by room,
+    /// docs/ENGINE-GAPS.md E-02).
+    pub lamp_budget: usize,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pose {
+    /// Where the feet are.
+    pub at: [f32; 3],
+    /// Degrees clockwise from north.
+    pub yaw: f32,
+    #[serde(default)]
+    pub pitch: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Area {
+    pub id: String,
+    pub name: String,
+    pub floor: String,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+impl Area {
+    pub fn holds(&self, p: [f32; 3]) -> bool {
+        (0..3).all(|i| p[i] >= self.min[i] && p[i] <= self.max[i])
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Collider {
+    pub center: [f32; 3],
+    pub half: [f32; 3],
+    /// Quaternion; absent = upright.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<[f32; 4]>,
+}
+
+/// Lamps that one switch controls.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LampGroup {
+    pub id: String,
+    pub floor: String,
+    /// Entities with `render.light`, and where they are.
+    pub lights: Vec<(String, [f32; 3])>,
+    /// Entities shown while the lamps are on.
+    pub lit: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimeOfDay {
+    pub id: String,
+    pub name: String,
+    pub sun: Sun,
+    /// `render.set_environment` arguments: ambient, fog, sky, post.
+    pub environment: Value,
+    /// The state every lamp group starts this time of day in.
+    pub lamps: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sun {
+    /// Degrees clockwise from north where the light comes from.
+    pub azimuth: f32,
+    pub altitude: f32,
+    pub color: [f32; 3],
+    pub intensity: f32,
+}
+
+/// A camera move of the title and the guided tour.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shot {
+    pub name: String,
+    pub from: Look,
+    pub to: Look,
+    pub seconds: f32,
+    /// Vertical field of view in degrees.
+    pub fov: f32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    pub eye: [f32; 3],
+    pub target: [f32; 3],
+}
+
+impl Site {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(!self.times.is_empty(), "school.site needs a time of day");
+        ensure!(!self.tour.is_empty(), "school.site needs a tour shot");
+        for s in &self.tour {
+            ensure!(
+                s.seconds.is_finite() && s.seconds >= 1.0,
+                "tour shot {} is shorter than a second",
+                s.name
+            );
+        }
+        for c in &self.colliders {
+            ensure!(
+                c.half.iter().all(|h| h.is_finite() && *h > 0.0),
+                "a collider at {:?} has no volume",
+                c.center
+            );
+        }
+        Ok(())
+    }
+}
+
+/// `school.interact`: something the player can use. Its collider moves with the entity.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Interact {
+    pub name: String,
+    /// Middle and half size of the part that is looked at, in the entity's space.
+    pub center: [f32; 3],
+    pub half: [f32; 3],
+    pub action: Use,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Use {
+    /// Slides by `offset` in the entity's space.
+    Slide { offset: [f32; 3], seconds: f32 },
+    /// Turns about the entity's origin.
+    Swing { degrees: f32, seconds: f32 },
+    /// Turns a lamp group on or off.
+    Switch { group: String },
+}
+
+impl Interact {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.half.iter().all(|h| h.is_finite() && *h > 0.0),
+            "school.interact half must be positive"
+        );
+        if let Use::Slide { seconds, .. } | Use::Swing { seconds, .. } = self.action {
+            ensure!(
+                seconds.is_finite() && seconds > 0.0,
+                "school.interact seconds must be positive"
+            );
+        }
+        Ok(())
+    }
+}

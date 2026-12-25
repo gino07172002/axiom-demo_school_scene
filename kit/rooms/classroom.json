@@ -1,0 +1,35 @@
+{
+  "name": "教室",
+  "bays": 2,
+  "facade": "facade.window",
+  "parts": [
+    { "mesh": "classroom.shell" },
+    { "mesh": "classroom.fit" },
+    { "mesh": "classroom.desks" },
+    { "mesh": "door.slide", "at": [1.29, 0, -7.48], "solid": [0.93, 2.04, 0.034] },
+    { "mesh": "door.slide", "at": [6.78, 0, -7.48], "solid": [0.93, 2.04, 0.034] },
+    { "mesh": "poster.festival", "at": [0.09, 1.25, -6.5], "yaw": 90, "on": "bottom", "small": true }
+  ],
+  "lamps": {
+    "fixture": "classroom.lamps",
+    "light": { "at": [4.5, 2.9, -3.75], "size": [6.4, 5.4], "intensity": 3.0, "range": 8.0 }
+  },
+  "sign": [0.3, 0, 0],
+  "use": [
+    {
+      "id": "door-front", "name": "前門", "mesh": "door.slide", "at": [0.42, 0, -7.52],
+      "center": [0.465, 1.02, 0], "half": [0.465, 1.02, 0.03],
+      "action": { "kind": "slide", "offset": [0.85, 0, 0], "seconds": 0.8 }, "sound": "door.slide"
+    },
+    {
+      "id": "door-back", "name": "後門", "mesh": "door.slide", "at": [7.65, 0, -7.52],
+      "center": [0.465, 1.02, 0], "half": [0.465, 1.02, 0.03],
+      "action": { "kind": "slide", "offset": [-0.85, 0, 0], "seconds": 0.8 }, "sound": "door.slide"
+    },
+    {
+      "id": "switch", "name": "電燈", "mesh": "switch.plate", "at": [2.34, 1.1, -7.42],
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

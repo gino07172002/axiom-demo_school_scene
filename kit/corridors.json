@@ -1,0 +1,25 @@
+{
+  "lamps": {
+    "fixture": "corridor.lamps",
+    "every": 2,
+    "light": { "at": [2.25, 2.62, -8.75], "size": [4.0, 0.5], "intensity": 3.2, "range": 7.0 }
+  },
+  "kinds": {
+    "window": { "mesh": "corridor.window" },
+    "exit": {
+      "mesh": "corridor.exit",
+      "use": [
+        {
+          "id": "exit-west", "name": "後庭出入口", "mesh": "door.swing", "at": [1.35, 0, -10.07],
+          "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+          "action": { "kind": "swing", "degrees": 100, "seconds": 1.0 }, "sound": "door.swing"
+        },
+        {
+          "id": "exit-east", "name": "後庭出入口", "mesh": "door.swing", "at": [3.15, 0, -10.07], "yaw": 180,
+          "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+          "action": { "kind": "swing", "degrees": -100, "seconds": 1.0 }, "sound": "door.swing"
+        }
+      ]
+    }
+  }
+}

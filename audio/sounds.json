@@ -1,0 +1,12 @@
+{
+  "music": "music.after_class",
+  "music_volume": 0.5,
+  "steps": "step",
+  "clips": {
+    "music.after_class": { "file": { "path": "audio/after_class.wav" } },
+    "door.slide": { "file": { "path": "audio/door_slide.wav" } },
+    "door.swing": { "file": { "path": "audio/door_swing.wav" } },
+    "switch": { "file": { "path": "audio/switch.wav" } },
+    "step": { "file": { "path": "audio/step.wav" } }
+  }
+}

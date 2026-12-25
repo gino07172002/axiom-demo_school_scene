@@ -1,0 +1,15 @@
+[package]
+name = "school-plugin"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+[dependencies]
+school-schema.workspace = true
+axiom-core.workspace = true
+axiom-runtime.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+glam.workspace = true
+# The version and features the engine itself uses.
+rapier3d = { version = "0.23", features = ["simd-stable"] }

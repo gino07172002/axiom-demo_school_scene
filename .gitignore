@@ -1,0 +1,16 @@
+# build output
+/target/
+# saves and the local world database
+/data/
+*.sqlite
+*.sqlite-*
+# generated: scripts/build.ps1 -Kit, node audio/render.mjs, node acceptance/*.mjs
+/content/campus/
+/audio/*.wav
+/acceptance/scenario/
+/acceptance/shots-*.json
+/acceptance/out/
+# work notes and tool leftovers
+/.rigor/
+*.blend1
+__pycache__/

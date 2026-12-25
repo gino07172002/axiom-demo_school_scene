@@ -1,0 +1,25 @@
+{
+  "name": "階段",
+  "bays": 1,
+  "facade": "facade.stair",
+  "open": true,
+  "parts": [
+    { "mesh": "stair.shell" },
+    { "mesh": "stair.floor", "on": "bottom" },
+    { "mesh": "stair.slab", "on": "not_bottom" },
+    { "mesh": "stair.flight", "on": "not_top" },
+    { "mesh": "stair.guard", "on": "top" }
+  ],
+  "lamps": {
+    "fixture": "stair.lamps",
+    "group": "corridor",
+    "light": { "at": [2.25, 2.55, -5.6], "size": [1.2, 0.4], "intensity": 3.0, "range": 6.5 }
+  },
+  "use": [
+    {
+      "id": "switch", "name": "走廊電燈", "mesh": "switch.plate", "at": [0.09, 1.1, -7.0], "yaw": 90,
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "corridor" }, "sound": "switch"
+    }
+  ]
+}

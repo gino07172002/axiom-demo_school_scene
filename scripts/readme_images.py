@@ -1,0 +1,32 @@
+"""Makes docs/images from acceptance/out: cuts the engine's development bar off and writes JPEG.
+
+blender -b --factory-startup -P scripts/readme_images.py
+"""
+import os
+
+import bpy
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WIDTH = 1200
+# name: (picture, pixels to cut off the top)
+PICTURES = {
+    "title": ("live/title", 54),
+    "classroom-morning": ("shots/morning-classroom-back", 34),
+    "classroom-night": ("shots/night-classroom-back", 34),
+    "corridor-morning": ("shots/morning-corridor-1f", 34),
+    "facade-night": ("shots/night-facade-south", 34),
+    "prompt-door": ("live/prompt-door", 100),
+}
+for name, (source, cut) in PICTURES.items():
+    image = bpy.data.images.load(os.path.join(ROOT, "acceptance", "out", source + ".png"))
+    w, h = image.size
+    pixels = np.empty(w * h * 4, np.float32)
+    image.pixels.foreach_get(pixels)
+    # Rows run from the bottom up.
+    pixels = pixels.reshape(h, w, 4)[: h - cut]
+    out = bpy.data.images.new(name, w, h - cut)
+    out.pixels.foreach_set(pixels.ravel())
+    out.scale(WIDTH, round((h - cut) * WIDTH / w))
+    out.file_format = "JPEG"
+    out.save(filepath=os.path.join(ROOT, "docs", "images", name + ".jpg"), quality=86)

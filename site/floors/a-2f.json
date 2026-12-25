@@ -1,0 +1,9 @@
+{
+  "id": "A-2F",
+  "name": "本館 2階",
+  "bays": [
+    { "room": "stair", "id": "stair" },
+    { "room": "classroom", "id": "2-1", "sign": "2-1" },
+    { "room": "classroom", "id": "2-2", "sign": "2-2" }
+  ]
+}

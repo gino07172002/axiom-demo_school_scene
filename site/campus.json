@@ -1,0 +1,5 @@
+{
+  "title": "県立青葉台高等学校",
+  "ground": ["site.ground"],
+  "buildings": [{ "file": "a", "at": [0, 0, 0], "yaw": 0 }]
+}

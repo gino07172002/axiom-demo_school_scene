@@ -1,0 +1,25 @@
+# Walks through the school without a window: the scenarios of acceptance/scenarios.mjs, all at the
+# same time. Their reports go to acceptance/out/scenario.
+param([switch]$Release)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$exe = Join-Path $root ("target\{0}\school.exe" -f $(if ($Release) { 'release' } else { 'debug' }))
+$out = Join-Path $root 'acceptance\out\scenario'
+New-Item -ItemType Directory -Force $out | Out-Null
+node "$root\acceptance\scenarios.mjs" | Out-Null
+if ($LASTEXITCODE) { throw 'scenarios.mjs failed' }
+$runs = Get-ChildItem "$root\acceptance\scenario\*.json" | ForEach-Object {
+    $name = $_.BaseName
+    $arguments = '--db :memory: --seed-pack "{0}\content\campus" scenario "{1}"' -f $root, $_.FullName
+    $process = Start-Process $exe $arguments -NoNewWindow -PassThru `
+        -RedirectStandardOutput "$out\$name.out" -RedirectStandardError "$out\$name.err"
+    $null = $process.Handle # keeps the exit code readable
+    [pscustomobject]@{ Name = $name; Process = $process }
+}
+$failed = 0
+foreach ($run in $runs) {
+    if (-not $run.Process.WaitForExit(120000)) { $run.Process.Kill(); $run.Process.WaitForExit() }
+    if ($run.Process.ExitCode -eq 0) { "PASS $($run.Name)" }
+    else { $failed++; "FAIL $($run.Name)"; Get-Content "$out\$($run.Name).err" -TotalCount 5 }
+}
+exit $failed

@@ -1,0 +1,58 @@
+# Plays the real window through its control port: title, tour, walking and the prompts. Pictures go
+# to acceptance/out/live. Stops only the process it started.
+param([int]$Port = 4871, [switch]$Release)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$exe = Join-Path $root ("target\{0}\school.exe" -f $(if ($Release) { 'release' } else { 'debug' }))
+$out = Join-Path $root 'acceptance\out\live'
+New-Item -ItemType Directory -Force $out | Out-Null
+$env:AXIOM_PLAYER_NO_DIALOG = '1'
+$game = Start-Process $exe "--db `"$out\live.sqlite`" --pack `"$root\content\campus`" play --start --port $Port" `
+    -PassThru -RedirectStandardOutput "$out\play.out" -RedirectStandardError "$out\play.err"
+$null = $game.Handle
+function Send($request) {
+    $file = "$out\request.json"
+    [IO.File]::WriteAllText($file, ($request | ConvertTo-Json -Depth 8 -Compress))
+    $answer = & $exe --connect "127.0.0.1:$Port" rpc $file
+    if ($LASTEXITCODE) { throw "request failed: $answer" }
+    $answer
+}
+function School($action, $arguments = @{}) {
+    $null = Send @{ op = 'command'; command = @{ kind = 'call'; capability = 'school'; action = $action; args = $arguments } }
+}
+# A real mouse can turn the view while the window has it, so the player is put in place right before
+# each picture.
+function View($name, $place) { School place $place; Start-Sleep -Milliseconds 250; Picture $name }
+function Picture($name) {
+    # The engine never overwrites a picture.
+    Remove-Item "$out\$name.png" -ErrorAction SilentlyContinue
+    $null = Send @{ op = 'screenshot'; path = "$out\$name.png" }
+}
+try {
+    $ready = $false
+    foreach ($try in 1..60) {
+        Start-Sleep -Milliseconds 500
+        if ($game.HasExited) { throw "the game ended: $(Get-Content "$out\play.err" -Raw)" }
+        $probe = New-Object Net.Sockets.TcpClient
+        try { $probe.Connect('127.0.0.1', $Port); $ready = $true; break } catch { } finally { $probe.Dispose() }
+    }
+    if (-not $ready) { throw 'the game did not answer in 30 s' }
+    Start-Sleep 3
+    Picture 'title'
+    School mode @{ mode = 'tour' }; School tour @{ step = 1 }; Start-Sleep 2; Picture 'tour'
+    School mode @{ mode = 'walk' }
+    $door = @{ at = @(5.4, 0, -8.9); yaw = 180; pitch = -8 }
+    $switch = @{ at = @(6.84, 0, -6.4); yaw = 0; pitch = -23 }
+    School place $door; Start-Sleep 1; View 'prompt-door' $door
+    School use @{ id = 'A-1F/1-1/door-front' }; Start-Sleep 2; View 'door-open' $door
+    View 'prompt-switch-day' $switch
+    School time @{ id = 'night'; seconds = 1 }; Start-Sleep 3; View 'prompt-switch-night' $switch
+    School use @{ id = 'A-1F/1-1/switch' }; Start-Sleep 1; View 'prompt-dark-room' $switch
+    View 'dark-room' @{ at = @(12.4, 0, -6.4); yaw = 236; pitch = -4 }
+    Send @{ op = 'observe' } | Set-Content "$out\observe.json"
+    $bad = Select-String -Path "$out\play.err" -Pattern 'disabled|panicked' | Select-Object -First 1
+    if ($bad) { throw "the game reported: $($bad.Line)" }
+    'live run finished'
+} finally {
+    if (-not $game.HasExited) { $game.Kill(); $game.WaitForExit() }
+}

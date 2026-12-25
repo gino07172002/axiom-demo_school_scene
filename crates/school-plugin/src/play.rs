@@ -1,0 +1,447 @@
+//! The system `school.play`.
+use crate::{
+    args,
+    walk::{Input, Walker},
+};
+use anyhow::{ensure, Context, Result};
+use axiom_runtime::{
+    plugin_hud::Hud,
+    presentation::RenderFrame,
+    world::{ActionMap, RuntimeState, RuntimeSystem, FIXED_DT},
+};
+use glam::{Quat, Vec3};
+use rapier3d::prelude::ColliderHandle;
+use school_schema::{Interact, Site, Use, CAMERA, INTERACT, SITE, STEPS, SUN};
+use serde_json::{json, Value};
+use std::{any::Any, cmp::Ordering, collections::BTreeMap};
+
+const REACH: f32 = 2.2;
+/// Seconds of a tour shot that are spent fading in and, again, fading out.
+const FADE: f32 = 0.7;
+/// How long the environment takes to change to another time of day.
+const DUSK: f32 = 2.0;
+
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// Camera moves between places, with the menu.
+    Title,
+    /// The same moves with captions.
+    Tour,
+    Walk,
+    /// Nothing is drawn over the picture (screenshots).
+    Photo,
+}
+
+impl Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Title => "title",
+            Mode::Tour => "tour",
+            Mode::Walk => "walk",
+            Mode::Photo => "photo",
+        }
+    }
+}
+
+/// Something to use, and how far it is opened.
+pub struct Usable {
+    pub id: String,
+    pub what: Interact,
+    slot: usize,
+    at: Vec3,
+    turn: Quat,
+    handle: ColliderHandle,
+    pub open: bool,
+    /// 0 closed .. 1 open.
+    amount: f32,
+}
+
+impl Usable {
+    fn pose(&self, amount: f32) -> (Vec3, Quat) {
+        let eased = amount * amount * (3.0 - 2.0 * amount);
+        match &self.what.action {
+            Use::Slide { offset, .. } => (self.at + self.turn * Vec3::from(*offset) * eased, self.turn),
+            Use::Swing { degrees, .. } => (
+                self.at,
+                self.turn * Quat::from_rotation_y((degrees * eased).to_radians()),
+            ),
+            Use::Switch { .. } => (self.at, self.turn),
+        }
+    }
+    fn middle(&self, (at, turn): (Vec3, Quat)) -> Vec3 {
+        at + turn * Vec3::from(self.what.center)
+    }
+}
+
+pub struct Play {
+    pub site: Site,
+    pub mode: Mode,
+    pub time: usize,
+    pub usables: Vec<Usable>,
+    /// Index of the usable the crosshair is on.
+    pub focus: Option<usize>,
+    /// By index of `site.lamps`.
+    pub lamps: Vec<bool>,
+    pub shot: usize,
+    pub shot_time: f32,
+    walker: Walker,
+    sun_slot: usize,
+    held: BTreeMap<&'static str, bool>,
+    /// Seconds until the probes are baked again for the new light.
+    rebake: Option<f32>,
+}
+
+impl Play {
+    pub fn new(state: &mut RuntimeState) -> Result<Self> {
+        let site: Site = state.compiled.source.resource(SITE)?;
+        let mut walker = Walker::new(&site.colliders, site.spawn);
+        let mut usables = vec![];
+        for (slot, entity) in state.compiled.entities.iter().enumerate() {
+            let Some(value) = entity.components.get(INTERACT) else {
+                continue;
+            };
+            let what: Interact = serde_json::from_value(value.clone())?;
+            if let Use::Switch { group } = &what.action {
+                let known = site.lamps.iter().any(|g| g.id == *group);
+                ensure!(known, "{} switches unknown lamps {group}", entity.id);
+            }
+            let t = entity.transform.as_ref();
+            let t = t.with_context(|| format!("{} needs core.transform", entity.id))?;
+            let (at, turn) = (Vec3::from(t.position), Quat::from_array(t.rotation));
+            let middle = at + turn * Vec3::from(what.center);
+            usables.push(Usable {
+                id: entity.id.clone(),
+                handle: walker.insert(what.half, middle, turn),
+                what,
+                slot,
+                at,
+                turn,
+                open: false,
+                amount: 0.0,
+            });
+        }
+        for id in site.lamps.iter().flat_map(|g| g.lit.iter().chain(g.lights.iter().map(|l| &l.0))) {
+            ensure!(state.compiled.indices.contains_key(id), "unknown lamp entity {id}");
+        }
+        let slot = |id: &str| state.compiled.indices.get(id).copied().with_context(|| format!("no entity {id}"));
+        let sun_slot = slot(SUN)?;
+        slot(CAMERA)?;
+        slot(STEPS)?;
+        let mut play = Self {
+            lamps: vec![false; site.lamps.len()],
+            mode: Mode::Title,
+            time: 0,
+            usables,
+            focus: None,
+            shot: 0,
+            shot_time: 0.0,
+            walker,
+            sun_slot,
+            held: BTreeMap::new(),
+            rebake: None,
+            site,
+        };
+        play.apply_time(state)?;
+        play.apply_lamps(state)?;
+        Ok(play)
+    }
+
+    /// The sun and the lamps of the current time of day; the environment is an engine action.
+    fn apply_time(&mut self, state: &mut RuntimeState) -> Result<()> {
+        let time = &self.site.times[self.time];
+        // Light shines along the entity's -z.
+        let turn = Quat::from_rotation_y(-(time.sun.azimuth + 180.0).to_radians())
+            * Quat::from_rotation_x(-time.sun.altitude.to_radians());
+        let transform = state.transforms[self.sun_slot].as_mut();
+        transform.context("the sun needs core.transform")?.rotation = turn.to_array();
+        let light = state.compiled.entities[self.sun_slot].light.as_mut();
+        let light = light.context("the sun needs render.light")?;
+        (light.color, light.intensity) = (time.sun.color, time.sun.intensity);
+        self.lamps.fill(time.lamps);
+        Ok(())
+    }
+
+    fn set_time(&mut self, state: &mut RuntimeState, index: usize, seconds: f32) -> Result<()> {
+        self.time = index;
+        self.apply_time(state)?;
+        let mut args = self.site.times[index].environment.clone();
+        args["duration"] = json!(seconds);
+        state.queue_call("render", "set_environment", args)?;
+        self.rebake = Some(seconds);
+        self.apply_lamps(state)
+    }
+
+    /// Where the picture is taken from.
+    pub fn look(&self) -> (Vec3, Vec3, Option<f32>) {
+        if self.mode == Mode::Walk || self.mode == Mode::Photo {
+            return (self.walker.eye(), self.walker.forward(), None);
+        }
+        let shot = &self.site.tour[self.shot];
+        let t = (self.shot_time / shot.seconds).clamp(0.0, 1.0);
+        // Mostly even speed with a soft start and end.
+        let t = t * 0.75 + t * t * (3.0 - 2.0 * t) * 0.25;
+        let mix = |a: [f32; 3], b: [f32; 3]| Vec3::from(a).lerp(b.into(), t);
+        let eye = mix(shot.from.eye, shot.to.eye);
+        let forward = (mix(shot.from.target, shot.to.target) - eye).normalize_or(Vec3::NEG_Z);
+        (eye, forward, Some(shot.fov))
+    }
+
+    /// 0 = the picture, 1 = black, between two shots.
+    pub fn fade(&self) -> f32 {
+        if !matches!(self.mode, Mode::Title | Mode::Tour) {
+            return 0.0;
+        }
+        let left = self.site.tour[self.shot].seconds - self.shot_time;
+        (1.0 - self.shot_time.min(left) / FADE).clamp(0.0, 1.0)
+    }
+
+    pub fn area(&self) -> Option<&school_schema::Area> {
+        let p = (self.walker.feet() + Vec3::Y).to_array();
+        self.site.areas.iter().find(|a| a.holds(p))
+    }
+
+    /// Lit tubes follow the switches. Which lights shine depends on where the viewer is: local
+    /// lights pass through walls (GAP: E-02), so indoors only those of the same storey do, and
+    /// the budget goes to the nearest.
+    fn apply_lamps(&self, state: &mut RuntimeState) -> Result<()> {
+        let eye = self.look().0;
+        let here = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
+        let mut near: Vec<(f32, &str)> = vec![];
+        for (group, on) in self.site.lamps.iter().zip(&self.lamps) {
+            for id in &group.lit {
+                set_enabled(state, id, *on)?;
+            }
+            let shines = *on && here.map_or(true, |a| a.floor == group.floor);
+            for (id, at) in &group.lights {
+                if shines {
+                    near.push((eye.distance_squared((*at).into()), id));
+                } else {
+                    set_enabled(state, id, false)?;
+                }
+            }
+        }
+        near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal).then(a.1.cmp(b.1)));
+        for (n, (_, id)) in near.into_iter().enumerate() {
+            set_enabled(state, id, n < self.site.lamp_budget)?;
+        }
+        Ok(())
+    }
+
+    fn activate(&mut self, state: &mut RuntimeState, index: usize) -> Result<()> {
+        let usable = &mut self.usables[index];
+        if let Use::Switch { group } = &usable.what.action {
+            let lamp = self.site.lamps.iter().position(|g| g.id == *group);
+            let lamp = lamp.context("a switch without lamps")?;
+            self.lamps[lamp] = !self.lamps[lamp];
+        } else {
+            usable.open = !usable.open;
+        }
+        state.queue_call("audio", "play", json!({"id": usable.id, "restart": true}))
+    }
+
+    /// Whether the thing is on or open, for the prompt.
+    pub fn is_on(&self, usable: &Usable) -> bool {
+        match &usable.what.action {
+            Use::Switch { group } => {
+                let lamp = self.site.lamps.iter().position(|g| g.id == *group);
+                lamp.is_some_and(|i| self.lamps[i])
+            }
+            _ => usable.open,
+        }
+    }
+
+    fn move_doors(&mut self, state: &mut RuntimeState) {
+        for i in 0..self.usables.len() {
+            let u = &self.usables[i];
+            let (Use::Slide { seconds, .. } | Use::Swing { seconds, .. }) = u.what.action else {
+                continue;
+            };
+            let goal = f32::from(u8::from(u.open));
+            if u.amount == goal {
+                continue;
+            }
+            let step = FIXED_DT / seconds;
+            let next = if goal > u.amount { (u.amount + step).min(1.0) } else { (u.amount - step).max(0.0) };
+            let pose = u.pose(next);
+            // Somebody in the way: the door waits.
+            if self.walker.try_move(u.handle, u.middle(pose), pose.1) {
+                if let Some(t) = state.transforms[u.slot].as_mut() {
+                    (t.position, t.rotation) = (pose.0.to_array(), pose.1.to_array());
+                }
+                self.usables[i].amount = next;
+            }
+        }
+    }
+
+    fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+        self.focus = None;
+        if matches!(mode, Mode::Title | Mode::Tour) {
+            (self.shot, self.shot_time) = (0, 0.0);
+        }
+    }
+
+    fn turn_page(&mut self, step: i64) {
+        let n = self.site.tour.len() as i64;
+        self.shot = (self.shot as i64 + step).rem_euclid(n) as usize;
+        self.shot_time = 0.0;
+    }
+
+    /// True on the step a button goes down.
+    fn pressed(&mut self, input: &ActionMap, name: &'static str) -> bool {
+        let now = input.pressed(name);
+        let before = self.held.insert(name, now).unwrap_or(false);
+        now && !before
+    }
+
+    fn advance(&mut self, state: &mut RuntimeState, input: &ActionMap) -> Result<()> {
+        let use_it = self.pressed(input, "use") | self.pressed(input, "use.mouse");
+        if self.pressed(input, "time") {
+            let next = (self.time + 1) % self.site.times.len();
+            self.set_time(state, next, DUSK)?;
+        }
+        if self.pressed(input, "title") && self.mode != Mode::Title {
+            self.set_mode(Mode::Title);
+        }
+        match self.mode {
+            Mode::Title | Mode::Tour => {
+                self.shot_time += FIXED_DT;
+                if self.shot_time >= self.site.tour[self.shot].seconds {
+                    self.turn_page(1);
+                }
+            }
+            Mode::Walk => {
+                let stepped = self.walker.step(&Input {
+                    forward: input.axis("move.forward"),
+                    right: input.axis("move.right"),
+                    look: [input.axis("look.x"), input.axis("look.y")],
+                    run: input.pressed("run"),
+                });
+                if stepped {
+                    state.queue_call("audio", "play", json!({"id": STEPS, "restart": true}))?;
+                }
+                self.find_focus();
+                if let (true, Some(index)) = (use_it, self.focus) {
+                    self.activate(state, index)?;
+                }
+            }
+            Mode::Photo => {}
+        }
+        self.move_doors(state);
+        if let Some(left) = &mut self.rebake {
+            *left -= FIXED_DT;
+            if *left <= 0.0 {
+                self.rebake = None;
+                state.queue_call("render", "bake_probes", json!({}))?;
+            }
+        }
+        self.apply_lamps(state)
+    }
+
+    fn find_focus(&mut self) {
+        let seen = self.walker.sight(REACH);
+        self.focus = seen.and_then(|h| self.usables.iter().position(|u| u.handle == h));
+    }
+
+    fn inspect(&self) -> Value {
+        let (eye, forward, _) = self.look();
+        json!({
+            "mode": self.mode.name(),
+            "time": self.site.times[self.time].id,
+            "feet": self.walker.feet().to_array(),
+            "grounded": self.walker.grounded,
+            "eye": eye.to_array(),
+            "forward": forward.to_array(),
+            "area": self.area().map(|a| a.id.as_str()),
+            "focus": self.focus.map(|i| self.usables[i].id.as_str()),
+            "shot": self.shot,
+            "open": self.usables.iter().filter(|u| u.open).map(|u| u.id.as_str()).collect::<Vec<_>>(),
+            "lamps_on": self.site.lamps.iter().zip(&self.lamps).filter(|(_, on)| **on).map(|(g, _)| g.id.as_str()).collect::<Vec<_>>(),
+        })
+    }
+
+    fn run(&mut self, state: &mut RuntimeState, action: &str, args: &Value) -> Result<Value> {
+        match action {
+            "mode" => self.set_mode(args::read::<args::SetMode>(args)?.mode),
+            "time" => {
+                let wanted = args::time(args)?;
+                let index = match wanted.id {
+                    Some(id) => self.site.times.iter().position(|t| t.id == id),
+                    None => Some((self.time + 1) % self.site.times.len()),
+                };
+                let index = index.context("unknown time of day")?;
+                self.set_time(state, index, wanted.seconds.unwrap_or(DUSK))?;
+            }
+            "use" => {
+                let id = args::read::<args::UseIt>(args)?.id;
+                let index = self.usables.iter().position(|u| u.id == id);
+                self.activate(state, index.with_context(|| format!("{id} cannot be used"))?)?;
+                self.apply_lamps(state)?;
+            }
+            "place" => {
+                self.walker.place(args::place(args)?);
+                self.find_focus();
+                self.apply_lamps(state)?;
+            }
+            "tour" => self.turn_page(args::tour(args)?.step),
+            "inspect" => {}
+            other => anyhow::bail!("unknown school action {other}"),
+        }
+        Ok(self.inspect())
+    }
+}
+
+fn set_enabled(state: &mut RuntimeState, id: &str, on: bool) -> Result<()> {
+    // Setting it again costs a scene update, and nearly every step changes nothing.
+    if state.disabled_entities.contains(id) == on {
+        state.set_entity_enabled(id, on)?;
+    }
+    Ok(())
+}
+
+impl RuntimeSystem for Play {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        Some(self)
+    }
+    fn step(&mut self, state: &mut RuntimeState, input: &ActionMap) {
+        if let Err(error) = self.advance(state, input) {
+            // Only a full call queue or a poisoned state ends here; the next step tries again.
+            eprintln!("school.play: {error:#}");
+        }
+    }
+    fn command(
+        &mut self,
+        state: &mut RuntimeState,
+        capability: &str,
+        action: &str,
+        args: &Value,
+    ) -> Option<Result<Value>> {
+        (capability == school_schema::CAPABILITY).then(|| self.run(state, action, args))
+    }
+    fn pointer(&mut self, dx: f32, dy: f32) {
+        self.walker.look(dx, dy);
+    }
+    fn pointer_allowed(&self) -> bool {
+        self.mode == Mode::Walk
+    }
+    fn hud(&self) -> Option<&dyn Hud> {
+        Some(self)
+    }
+    fn metrics(&self) -> BTreeMap<String, Value> {
+        BTreeMap::from([("school".into(), self.inspect())])
+    }
+    fn extract(&self, _state: &RuntimeState, frame: &mut RenderFrame) {
+        let Some(view) = frame.views.iter_mut().find(|v| v.id == CAMERA) else {
+            return;
+        };
+        let (eye, forward, fov) = self.look();
+        (view.eye, view.forward, view.up) = (eye, forward, Vec3::Y);
+        if let Some(fov) = fov {
+            view.camera.projection = axiom_core::Projection::Perspective { fov_degrees: fov };
+        }
+    }
+}
