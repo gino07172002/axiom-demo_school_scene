@@ -104,7 +104,7 @@ fn authoring(r: &mut Registry) {
     r.resource(
         SITE,
         CAPABILITY,
-        json!({"note": "written by school-build: spawn, areas, colliders, lamps, times, tour"}),
+        json!({"note": "written by school-build: spawn, areas, places, colliders, lamps, times, tour"}),
         |v| serde_json::from_value::<Site>(v.clone())?.validate(),
     );
     let mut action = |name: &str, schema: Value, check: fn(&Value) -> Result<()>| {
@@ -129,6 +129,9 @@ fn authoring(r: &mut Registry) {
         json!({"at": "[x,y,z] feet", "yaw": "degrees clockwise from north", "pitch?": "degrees up"}),
         |v| args::place(v).map(drop),
     );
+    action("school.go", json!({"id": "a place of school.site: a room, corridor or roof"}), |v| {
+        args::read::<args::UseIt>(v).map(drop)
+    });
     action("school.tour", json!({"step": "1 | -1"}), |v| args::tour(v).map(drop));
     action("school.inspect", json!({}), |v| args::read::<args::Nothing>(v).map(drop));
     r.systems.insert(

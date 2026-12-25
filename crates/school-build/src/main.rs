@@ -3,8 +3,14 @@
 //! site/campus.json -> site/buildings/*.json -> site/floors/*.json -> kit/rooms/*.json, plus the
 //! modules Blender made (content/campus/modules.json). The output is one seamless world: every
 //! room, storey and building is placed in it, nothing is loaded while walking.
+//!
+//! Exits with 1 and writes nothing when something is wrong with the descriptions; with 3 when all
+//! that is wrong are modules the kit does not have, which are then named on standard output for
+//! scripts/build.ps1 to make.
+mod check;
 mod compose;
 mod describe;
+mod report;
 
 use anyhow::{Context, Result};
 use std::path::PathBuf;
@@ -13,9 +19,20 @@ fn main() -> Result<()> {
     let root = std::env::args_os()
         .nth(1)
         .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    let source = describe::Source::load(&root)?;
     let pack = root.join("content/campus");
-    let built = compose::compose(&source)?;
+    let mut problems = check::Problems::default();
+    let source = describe::Source::load(&root, &mut problems)?;
+    check::descriptions(&source, &mut problems);
+    if !problems.missing.is_empty() && problems.len() == problems.missing_named {
+        println!("{}", problems.missing.iter().map(String::as_str).collect::<Vec<_>>().join(","));
+        eprint!("{problems}");
+        std::process::exit(3);
+    }
+    refuse(&problems);
+    let built = compose::compose(&source, &mut problems)?;
+    refuse(&problems);
+    let report = report::report(&source, &built, &pack, &mut problems)?;
+    refuse(&problems);
     copy_audio(&source, &root, &pack)?;
     let write = |name: &str, value: &serde_json::Value| -> Result<()> {
         let path = pack.join(name);
@@ -25,8 +42,16 @@ fn main() -> Result<()> {
     };
     write("world.json", &built.world)?;
     write("manifest.json", &built.manifest)?;
-    println!("{}", built.summary);
+    write("report.json", &report)?;
+    print!("{}", report::summary(&report));
     Ok(())
+}
+
+fn refuse(problems: &check::Problems) {
+    if !problems.is_empty() {
+        eprint!("The campus was not built:\n{problems}");
+        std::process::exit(1);
+    }
 }
 
 /// Numbers as short as their `f32` allows (3.4, not 3.4000000953674316), for readable diffs.

@@ -1,0 +1,62 @@
+# 改校舍:換房間、加樓層、加建物
+
+校園由四層 JSON 描述檔決定,每一層只寫下一層的檔名。改完執行:
+
+```powershell
+.\scripts\build.ps1
+```
+
+缺少的門牌會自動用 Blender 補做。寫錯時不會輸出任何檔案,並列出**檔案、欄位、原因**,例如:
+
+```
+site/floors/a-2f.json: bays: the floor is 7 bays wide and the one below it (A-1F) 5: its last rooms would stand on nothing
+```
+
+| 檔案 | 決定什麼 |
+|---|---|
+| `site/campus.json` | 有哪些建物,放在哪裡(`at`:x 東、y 上、z 南,單位公尺;`yaw`:逆時針度數) |
+| `site/buildings/*.json` | 建物有哪些樓層(由下往上);有 `roof` 就能從樓梯走上屋頂 |
+| `site/floors/*.json` | 一層樓由西到東放哪些房間,走廊哪一格有出入口 |
+| `kit/rooms/*.json` | 一種房間:寬幾格、用哪些模型、門、燈、開關、門牌、到達點、導覽鏡頭 |
+
+一格(開間)寬 4.5 m,一層高 3.6 m。
+
+## 換一間房間
+
+在樓層檔把 `room` 改成另一種房間。`id` 不要動,它是固定編號。
+
+```json
+{ "id": "2-1", "room": "art" }
+```
+
+門牌、名稱、燈、開關、門、碰撞、到達點和導覽鏡頭會跟著變。整層的總寬度要和下一層相同,所以寬 2 格的房間換成寬 2 格的房間,或用兩個 1 格的補滿。
+
+## 加一層樓
+
+1. 複製 `site/floors/a-2f.json` 成 `a-3f.json`,改 `id`、`name` 和每個房間的 `id`。
+2. 在 `site/buildings/a.json` 的 `floors` 最後加上 `"a-3f"`。
+
+樓梯要和下一層在同一格。屋頂和出入口會自動往上移。
+
+## 加一棟建物
+
+1. 建立 `site/buildings/b.json` 和它的樓層檔。所有樓層的 `id` 在整個校園不能重複。
+2. 在 `site/campus.json` 的 `buildings` 加上 `{ "file": "b", "at": [45, 0, 15], "yaw": 90 }`。
+
+`at` 是建物西南角的位置。建物不能重疊,也不能超出圍牆。
+
+## 加一種房間
+
+複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/kit.py`,那裡每個 `@module` 函式產生一個 GLB;新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
+
+## 建置時會檢查什麼
+
+- 樓層比下一層寬或窄、上下層樓梯對不上、沒有樓梯
+- 門前或門後半公尺內有牆或家具,電燈開關被擋住
+- 一間房間或走廊附近的燈超過 `lamp_budget`
+- 到達點在家具裡或沒有地板
+- 建物重疊或超出基地
+- 面數、顯存、反射探針超過上限(實際數字在 `content/campus/report.json`)
+- 找不到的房間、模型、音效、燈組、導覽房間,以及重複的 id
+
+驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、加到四層樓、加一棟建物並走一遍,再確認 20 種錯誤都被拒絕。

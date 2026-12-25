@@ -1,13 +1,16 @@
-# Takes the pictures of the visual acceptance: acceptance/out/shots/*.png.
-param([string[]]$Times = @('morning', 'night'), [int]$Width = 1600, [int]$Height = 900, [switch]$Release)
+# Takes the pictures of the visual acceptance: acceptance/out/shots/*.png. -School takes those of the
+# rooms of a changed school instead (acceptance/extend.ps1), into its own folder.
+param([string]$School = '', [string[]]$Times = @('morning', 'night'), [int]$Width = 1600, [int]$Height = 900, [switch]$Release)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $exe = Join-Path $root ("target\{0}\school.exe" -f $(if ($Release) { 'release' } else { 'debug' }))
-$out = Join-Path $root 'acceptance\out\shots'
+$from = if ($School) { (Resolve-Path $School).Path } else { "$root\acceptance" }
+$pack = if ($School) { "$from\content\campus" } else { "$root\content\campus" }
+$out = if ($School) { "$from\shots" } else { "$root\acceptance\out\shots" }
 New-Item -ItemType Directory -Force $out | Out-Null
-node "$root\acceptance\shots.mjs"
+if ($School) { node "$root\acceptance\shots.mjs" $from } else { node "$root\acceptance\shots.mjs" }
 if ($LASTEXITCODE) { throw 'shots.mjs failed' }
 foreach ($time in $Times) {
-    & $exe --pack "$root\content\campus" snapshot --camera-script "$root\acceptance\shots-$time.json" --out $out --width $Width --height $Height --start
+    & $exe --pack $pack snapshot --camera-script "$from\shots-$time.json" --out $out --width $Width --height $Height --start
     if ($LASTEXITCODE) { throw "snapshot failed ($LASTEXITCODE)" }
 }

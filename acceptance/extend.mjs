@@ -1,0 +1,145 @@
+// Is the school as easy to change as it should be (docs/ACCEPTANCE.md, A1)? Every case is a copy of
+// the descriptions with a change: some must build and can then be walked through, the others must
+// be refused with the file, the field and the reason. `node acceptance/extend.mjs [case...]` prepares
+// and checks the refusals; acceptance/extend.ps1 does all of it.
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { Walk, climb } from "./walk.mjs";
+
+const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+const root = path.join(here, "..");
+const out = path.join(here, "out", "extend");
+const tool = path.join(root, "target", "debug", "school-build.exe");
+
+const edit = (dir, file, change) => {
+  const at = path.join(dir, file);
+  const value = fs.existsSync(at) ? JSON.parse(fs.readFileSync(at, "utf8")) : {};
+  fs.writeFileSync(at, JSON.stringify(change(value) ?? value, null, 2));
+};
+const storey = (n) => ({
+  id: `A-${n}F`,
+  name: `本館 ${n}階`,
+  bays: [{ id: "stair", room: "stair" }, { id: `${n}-1`, room: "classroom" }, { id: `${n}-2`, room: "classroom" }],
+});
+const higher = (storeys) => (dir) => {
+  for (let n = 3; n <= storeys; n++) edit(dir, `site/floors/a-${n}f.json`, () => storey(n));
+  edit(dir, "site/buildings/a.json", (b) => void (b.floors = Array.from({ length: storeys }, (_, i) => `a-${i + 1}f`)));
+};
+const annex = (at, yaw) => (dir) => {
+  edit(dir, "site/floors/b-1f.json", () => ({ ...JSON.parse(fs.readFileSync(path.join(dir, "site/floors/a-1f.json"))), id: "B-1F", name: "別館 1階" }));
+  edit(dir, "site/buildings/b.json", () => ({ id: "B", floors: ["b-1f"] }));
+  edit(dir, "site/campus.json", (c) => void c.buildings.push({ file: "b", at, yaw }));
+};
+
+const good = {
+  // A1-1: one word in one file.
+  art: {
+    change: (dir) => edit(dir, "site/floors/a-2f.json", (f) => void (f.bays[1].room = "art")),
+    walk: () =>
+      new Walk()
+        .call("go", { id: "A-2F/2-1" })
+        .wait(10)
+        .check("/area_kind", "eq", "art")
+        .check("/area_name", "eq", "美術室")
+        .call("time", { id: "night", seconds: 0 })
+        .call("place", { at: [6.84, 3.6, -6.4], yaw: 0, pitch: -23 })
+        .wait(10)
+        .check("/focus", "eq", "A-2F/2-1/switch")
+        .use()
+        .check("/lamps_on", "eq", ["A-1F/1-1", "A-1F/1-2", "A-1F/corridor", "A-2F/2-2", "A-2F/corridor", "A-RF/corridor"])
+        .call("place", { at: [5.4, 3.6, -8.6], yaw: 180, pitch: 0 })
+        .ahead(120)
+        .check("/feet/2", "lt", -7.7)
+        .use()
+        .wait(110)
+        .ahead(150)
+        .check("/area", "eq", "A-2F/2-1")
+        // Between the tables to the windows.
+        .call("place", { at: [9.25, 3.6, -7.0], yaw: 180, pitch: 0 })
+        .ahead(330)
+        .check("/feet/2", "gt", -1.2),
+  },
+  // A1-2
+  "three-storeys": { change: higher(3), walk: () => climb("A", 3) },
+  "four-storeys": { change: higher(4), walk: () => climb("A", 4) },
+  // A1-3, turned by a right angle: its north side looks west.
+  annex: {
+    change: annex([45, 0, 15], 90),
+    walk: () =>
+      new Walk()
+        .call("place", { at: [31, 0, 13.2], yaw: 90, pitch: 0 })
+        .ahead(140)
+        .check("/focus", "eq", "B-1F/corridor/0/exit-west")
+        .use()
+        .wait(140)
+        .ahead(120)
+        .check("/area", "eq", "B-1F/corridor"),
+  },
+};
+
+const floor2 = (change) => (dir) => edit(dir, "site/floors/a-2f.json", (f) => void change(f));
+const classroom = (change) => (dir) => edit(dir, "kit/rooms/classroom.json", (r) => void change(r));
+// A1-5: what is changed, and what the refusal must say.
+const bad = {
+  "a room beyond the floor below": [floor2((f) => f.bays.push({ id: "2-3", room: "classroom" })), "site/floors/a-2f.json: bays: ", "stand on nothing"],
+  "stairs that do not meet": [floor2((f) => f.bays.push(f.bays.shift())), "site/floors/a-2f.json: bays: ", "would not meet"],
+  "a door against a wall": [classroom((r) => (r.use[0].at[0] = 3.4)), "kit/rooms/classroom.json: use[0].at: ", "nobody can walk through"],
+  "a cupboard before the switch": [classroom((r) => r.parts.push({ mesh: "door.slide", at: [2.0, 0, -7.0], solid: [0.8, 1.8, 0.4] })), "kit/rooms/classroom.json: use[2].at: ", "nobody can reach it"],
+  "too many lamps": [
+    (dir) => {
+      edit(dir, "kit/corridors.json", (c) => void (c.lamps.every = 1));
+      for (const n of [1, 2]) edit(dir, `site/floors/a-${n}f.json`, (f) => void f.bays.push({ id: "stair-east", room: "stair" }));
+    },
+    "site/floors/a-1f.json: bays: ",
+    "lamp_budget",
+  ],
+  "stairs that end below the roof": [(dir) => edit(dir, "kit/rooms/stair.json", (r) => void delete r.roof), "kit/rooms/stair.json: roof: ", "would end below it"],
+  "an unknown room": [floor2((f) => (f.bays[1].room = "artt")), "site/floors/a-2f.json: bays[1].room: ", "there is no kit/rooms/artt.json"],
+  "the same id twice": [floor2((f) => (f.bays[2].id = "2-1")), "site/floors/a-2f.json: bays[2].id: ", "twice"],
+  "a floor used twice": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.floors[1] = "a-1f")), "site/buildings/a.json: floors[1]: ", "used twice"],
+  "a corridor bay that is not there": [floor2((f) => (f.corridor = { 9: "exit" })), "site/floors/a-2f.json: corridor.9: ", "5 bays wide"],
+  "an unknown corridor": [floor2((f) => (f.corridor = { 0: "gate" })), "site/floors/a-2f.json: corridor.0: ", "no kind gate"],
+  "a building in a building": [annex([15, 0, 0], 0), "site/campus.json: buildings[1].at: ", "stands in buildings[0]"],
+  "a building outside the plot": [annex([100, 0, 0], 0), "site/campus.json: buildings[1].at: ", "outside the plot"],
+  "an unknown module": [classroom((r) => (r.parts[1].mesh = "classroom.fitt")), "kit/rooms/classroom.json: parts[1].mesh: ", "no module classroom.fitt"],
+  "an arrival inside a desk": [classroom((r) => (r.arrive.at = [2.7, 0, -0.8])), "kit/rooms/classroom.json: arrive: ", "stands inside"],
+  "a start in the air": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.spawn.at[1] = 1)), "site/presentation.json: spawn: ", "no floor"],
+  "a tour to nowhere": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.tour[2].room = "A-9F/x")), "site/presentation.json: tour[2].room: ", "there is no room"],
+  "a word that means nothing": [floor2((f) => (f.bays[1].rooom = "art")), "site/floors/a-2f.json", "unknown field `rooom`"],
+  "no sound": [classroom((r) => (r.use[2].sound = "clack")), "kit/rooms/classroom.json: use[2].sound: ", "no clip clack"],
+  "a lamp interval of 0": [(dir) => edit(dir, "kit/corridors.json", (c) => void (c.lamps.every = 0)), "kit/corridors.json: lamps.every: ", "at least 1"],
+};
+
+/** The descriptions with a change; `models` also takes the kit's modules, for a pack that runs. */
+function copy(name, change, models) {
+  const dir = path.join(out, name.replaceAll(" ", "-"));
+  fs.rmSync(dir, { recursive: true, force: true });
+  for (const part of ["site", "kit", "audio"]) fs.cpSync(path.join(root, part), path.join(dir, part), { recursive: true });
+  const pack = path.join(dir, "content", "campus");
+  fs.mkdirSync(pack, { recursive: true });
+  fs.copyFileSync(path.join(root, "content/campus/modules.json"), path.join(pack, "modules.json"));
+  if (models) fs.cpSync(path.join(root, "content/campus/mesh"), path.join(pack, "mesh"), { recursive: true });
+  change(dir);
+  return dir;
+}
+
+const wanted = process.argv.slice(2);
+const chosen = (cases) => Object.entries(cases).filter(([name]) => !wanted.length || wanted.includes(name));
+let failed = 0;
+for (const [name, [change, where, why]] of chosen(bad)) {
+  const dir = copy(name, change, false);
+  const run = spawnSync(tool, [dir], { encoding: "utf8" });
+  const said = run.stderr;
+  const wrote = fs.existsSync(path.join(dir, "content/campus/world.json"));
+  const ok = run.status !== 0 && !wrote && said.includes(why) && said.replaceAll("\\", "/").includes(where);
+  if (!ok) failed++;
+  console.log(`${ok ? "PASS" : "FAIL"} refused: ${name}`);
+  console.log("     " + said.trim().split("\n").slice(0, ok ? 3 : 12).join("\n     "));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+for (const [name, { change, walk }] of chosen(good)) {
+  const dir = copy(name, change, true);
+  walk().save(dir, "walk");
+}
+process.exit(failed ? 1 : 0);

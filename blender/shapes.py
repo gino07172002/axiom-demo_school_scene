@@ -113,6 +113,29 @@ class Module:
             self._face(key, [at(i, length) for i in range(sides)], ring)
             self._face(key, [at(-i, 0) for i in range(sides)], ring)
 
+    def cone(self, base, height, radius, key, sides=16):
+        x, y, z = base
+        ring = [(math.cos(2 * math.pi * i / sides), math.sin(2 * math.pi * i / sides)) for i in range(sides + 1)]
+        for a, b in zip(ring, ring[1:]):
+            foot = [(x + p[0] * radius, y + p[1] * radius, z) for p in (a, b)]
+            self._face(key, [*foot, (x, y, z + height)], [(0, 0), (radius, 0), (radius / 2, height)])
+
+    def ball(self, middle, radius, key, sides=16, rings=8):
+        def at(i, k):
+            a, b = 2 * math.pi * i / sides, math.pi * (k / rings - 0.5)
+            r = radius * math.cos(b)
+            return (middle[0] + r * math.cos(a), middle[1] + r * math.sin(a), middle[2] + radius * math.sin(b))
+
+        for k in range(rings):
+            for i in range(sides):
+                corners = [at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)]
+                # The rows at the poles are triangles.
+                if k == 0:
+                    del corners[1]
+                elif k == rings - 1:
+                    del corners[2]
+                self._face(key, corners, [(p[0], p[2]) for p in corners])
+
     def text(self, body, x, y, z, size, key, facing="north"):
         """Flat text centred at a point, read by somebody who looks at it from `facing`."""
         curve = bpy.data.curves.new(body, "FONT")

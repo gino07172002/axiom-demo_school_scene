@@ -19,7 +19,7 @@
 
 ## 目前進度
 
-里程碑 M1:一棟兩層校舍的西段(4 間教室、走廊、樓梯、後門)。能走、能開門、能開關燈,有早晨與夜晚兩個時段。其餘房間、樹木、另外兩個時段與隱密空間在後續里程碑,見 [計畫](docs/plan-school.md)。
+里程碑 M2:一棟兩層校舍的西段(4 間教室、走廊、樓梯、後門、可上去的屋頂)。能走、能開門、能開關燈,有早晨與夜晚兩個時段。校舍由描述檔組成:換一間房間只要改一個字,寫錯時建置會拒絕並指出位置,見 [怎麼改校舍](docs/EXTENDING.md)。其餘房間、樹木、另外兩個時段與隱密空間在後續里程碑,見 [計畫](docs/plan-school.md)。
 
 已知問題:
 
@@ -52,9 +52,10 @@
 node audio/render.mjs          # 音樂與音效(約 1 分鐘)
 scripts/build.ps1 -Kit         # Blender 模組與世界(約 20 秒)
 cargo run -p school-app        # 開始玩
-scripts/verify.ps1             # 不開視窗,自動走一遍樓梯、門、開關、後門
+scripts/verify.ps1             # 不開視窗,自動走一遍樓梯到屋頂、門、開關、後門、桌間走道
 scripts/shots.ps1              # 固定機位截圖
 node acceptance/coplanar.mjs   # 找出會閃爍的重疊表面
+acceptance/extend.ps1          # 在副本上換房間、加樓層、加一棟並走一遍,再確認寫錯會被拒絕
 acceptance/live.ps1            # 操作真實視窗並截圖
 acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 ```
@@ -63,9 +64,11 @@ acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 
 ## 怎麼換、怎麼加
 
+步驟與檢查項目見 [docs/EXTENDING.md](docs/EXTENDING.md)。
+
 | 想做的事 | 改哪裡 |
 |---|---|
-| 換一間教室的位置、加一間 | `site/floors/*.json` 的 `bays` |
+| 換成另一種房間、加一間 | `site/floors/*.json` 的 `bays` |
 | 加一層樓 | `site/buildings/*.json` 的 `floors` |
 | 加一棟 | `site/campus.json` 的 `buildings` |
 | 改某種房間裡的門、燈、開關、擺設 | `kit/rooms/*.json` |

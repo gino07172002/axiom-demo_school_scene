@@ -3,6 +3,11 @@
   "bays": 1,
   "facade": "facade.stair",
   "open": true,
+  "stairs": true,
+  "arrive": { "at": [1.2, 0, -7.0], "yaw": 170 },
+  "shots": [
+    { "from": { "eye": [1.2, 1.5, -8.9], "target": [2.6, 1.9, -2.0] }, "to": { "eye": [1.1, 2.0, -7.2], "target": [2.9, 2.9, -1.5] }, "seconds": 8, "fov": 60 }
+  ],
   "parts": [
     { "mesh": "stair.shell" },
     { "mesh": "stair.floor", "on": "bottom" },
@@ -21,5 +26,16 @@
       "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
       "action": { "kind": "switch", "group": "corridor" }, "sound": "switch"
     }
-  ]
+  ],
+  "roof": {
+    "mesh": "roof.house",
+    "arrive": { "at": [3.38, 0.06, -8.9], "yaw": 60 },
+    "use": [
+      {
+        "id": "roof-door", "name": "屋頂出入口", "mesh": "door.swing", "at": [2.93, 0.08, -7.57],
+        "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+        "action": { "kind": "swing", "degrees": 100, "seconds": 1.0 }, "sound": "door.swing"
+      }
+    ]
+  }
 }

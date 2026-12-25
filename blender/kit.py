@@ -1,4 +1,5 @@
-"""Builds the school kit: `blender -b --factory-startup -P kit.py -- OUT_DIR [NAME...]`.
+"""Builds the school kit: `blender -b --factory-startup -P kit.py -- OUT_DIR [NAME... | @FILE]`;
+the file has a name on every line.
 
 Writes OUT_DIR/mesh/*.glb and OUT_DIR/modules.json. With names, only those modules are rebuilt
 and the rest of modules.json is kept. To replace a part of the school, change its function here
@@ -222,7 +223,7 @@ def roof_end(name, side):
     m = Module(name)
     lo, hi = sorted((side * WALL, -side * 0.03))
     y0, y1 = -WALL - 0.1, BACK + WALL + 0.1
-    m.box(lo, y0, -0.2, hi, y1, 0.55, "concrete", solid=True)
+    m.box(lo, y0, -0.19, hi, y1, 0.55, "concrete", solid=True)
     m.box(lo - 0.02, y0 - 0.02, 0.55, hi + 0.02, y1 + 0.02, 0.605, "alu")
     return m
 
@@ -231,20 +232,48 @@ MODULES["roof.west"] = lambda: roof_end("roof.west", -1)
 MODULES["roof.east"] = lambda: roof_end("roof.east", 1)
 
 
+def parapet(m, y, a, b):
+    """The edge of a roof bay with its railing; `a` and `b` are the y of its faces."""
+    m.box(0, a, -0.12, BAY, b, 0.55, "concrete", "east west", solid=True)
+    m.box(0, a - 0.03, 0.55, BAY, b + 0.03, 0.6, "alu", "east west bottom")
+    for x in (0.4, BAY - 0.4):
+        m.box(x - 0.02, y - 0.02, 0.6, x + 0.02, y + 0.02, 1.3, "alu", "bottom")
+    for z in (0.85, 1.28):
+        m.rod((0, y, z), "x", BAY, 0.02, "alu", 6, caps=False)
+
+
 @module("roof.bay")
 def roof_bay():
     m = Module("roof.bay")
     y0, y1 = -WALL, BACK + WALL
     m.box(0, y0 + 0.02, -0.2, BAY, y1 - 0.02, 0.06, "cement", "east west bottom", solid=True)
-    for a, b in ((y0 - 0.1, y0 + 0.08), (y1 - 0.08, y1 + 0.1)):
-        m.box(0, a, -0.12, BAY, b, 0.55, "concrete", "east west", solid=True)
-        m.box(0, a - 0.03, 0.55, BAY, b + 0.03, 0.6, "alu", "east west bottom")
-    for x in (0.4, BAY - 0.4):
-        for y in (y0, y1):
-            m.box(x - 0.02, y - 0.02, 0.6, x + 0.02, y + 0.02, 1.3, "alu", "bottom")
-    for z in (0.85, 1.28):
-        for y in (y0, y1):
-            m.rod((0, y, z), "x", BAY, 0.02, "alu", 6, caps=False)
+    parapet(m, y0, y0 - 0.1, y0 + 0.08)
+    parapet(m, y1, y1 - 0.08, y1 + 0.1)
+    return m
+
+
+@module("roof.house")
+def roof_house():
+    """Around the stairs where they come out on the roof: the outside of the last storey of stairs,
+    a wall with a door towards the roof, and the roof beside it. The door is on the line of the
+    upper flight."""
+    m = Module("roof.house")
+    y0, inn, out, top = -WALL, DEPTH, DEPTH + WALL, STOREY
+    for x0, x1, inner in ((-0.12, 0, "east"), (BAY, BAY + 0.12, "west")):
+        m.box(x0, y0, -0.1, x1, out, top, "concrete", "top bottom " + inner, solid=True)
+    a, b, head = 2.88, 3.88, 2.2
+    outer_wall(m, 0, a, 0, top, out, inn, skip="top bottom")
+    outer_wall(m, b, BAY, 0, top, out, inn, skip="top bottom")
+    outer_wall(m, a, b, head, top, out, inn, skip="top")
+    for x in (a, b - 0.05):
+        m.box(x, inn + 0.02, 0.08, x + 0.05, inn + 0.12, head, "alu", "top bottom")
+    m.box(a + 0.05, inn + 0.02, head - 0.02, b - 0.05, inn + 0.12, head, "alu", "top east west")
+    m.box(a, inn, 0, b, out + 0.02, 0.08, "terrazzo", "bottom", solid=True)
+    m.box(-0.2, y0 - 0.32, top, BAY + 0.2, out + 0.6, top + 0.16, "concrete", solid=True)
+    m.box(0, DEPTH + 0.08, -0.2, BAY, out, 0, "cement", "south north east west top bottom", solid=True)
+    m.box(0, out, -0.2, BAY, BACK + WALL - 0.02, 0.06, "cement", "east west bottom south", solid=True)
+    y1 = BACK + WALL
+    parapet(m, y1, y1 - 0.08, y1 + 0.1)
     return m
 
 
@@ -287,13 +316,17 @@ def classroom_shell():
     return m
 
 
-@module("classroom.fit")
-def classroom_fit():
-    """What is fixed to the room: blackboard, platform, lockers, boards, clock, curtains."""
-    m = Module("classroom.fit")
-    w = 0.08
-    m.box(w, 1.5, 0, 1.25, 5.9, 0.16, "floor.wood", "bottom west", solid=True)
-    m.box(1.23, 1.495, 0.02, 1.262, 5.905, 0.165, "wood.dark", "bottom")
+def curtains(m):
+    """Gathered beside the columns, on a rail."""
+    m.box(0.1, 0.05, 2.66, ROOM - 0.1, 0.09, 2.7, "alu")
+    for x0, x1 in ((0.12, 0.72), (BAY - 0.55, BAY + 0.55), (ROOM - 0.72, ROOM - 0.12)):
+        k = max(6, int((x1 - x0) / 0.075))
+        line = [(x0 + (x1 - x0) * i / k, 0.07 + (0.055 if i % 2 else -0.035)) for i in range(k + 1)]
+        m.sheet(line, 0.72, 2.66, "curtain")
+
+
+def blackboard(m, w):
+    """On the west wall, whose face is at x = `w`, with a speaker and a clock above it."""
     y0, y1, z0, z1 = 1.75, 5.65, 0.92, 2.12
     m.box(w, y0, z0, w + 0.03, y1, z1, "chalkboard", "west")
     for a in ((y0 - 0.05, z0 - 0.05, y1 + 0.05, z0), (y0 - 0.05, z1, y1 + 0.05, z1 + 0.05)):
@@ -304,13 +337,23 @@ def classroom_fit():
     for i, y in enumerate((2.3, 2.42, 5.1)):
         m.box(w + 0.05, y, z0 - 0.06, w + 0.065, y + 0.08, z0 - 0.045, "red" if i == 1 else "paper")
     m.box(w + 0.03, 4.4, z0 - 0.06, w + 0.1, 4.58, z0 - 0.02, "felt")
-    # speaker, clock, framed motto
+    # speaker and clock
     m.box(w, 3.3, 2.38, w + 0.16, 3.75, 2.68, "wood.dark")
     m.box(w + 0.16, 3.34, 2.42, w + 0.165, 3.71, 2.64, "black")
     m.rod((w, 4.35, 2.52), "x", 0.05, 0.17, "steel.white", 20)
     m.rod((w + 0.05, 4.35, 2.52), "x", 0.002, 0.15, "paper", 20)
     m.box(w + 0.052, 4.343, 2.52, w + 0.056, 4.357, 2.64, "black")
     m.box(w + 0.052, 4.27, 2.513, w + 0.056, 4.35, 2.527, "black")
+
+
+@module("classroom.fit")
+def classroom_fit():
+    """What is fixed to the room: blackboard, platform, lockers, boards, clock, curtains."""
+    m = Module("classroom.fit")
+    w = 0.08
+    m.box(w, 1.5, 0, 1.25, 5.9, 0.16, "floor.wood", "bottom west", solid=True)
+    m.box(1.23, 1.495, 0.02, 1.262, 5.905, 0.165, "wood.dark", "bottom")
+    blackboard(m, w)
     m.box(w, 2.1, 2.34, w + 0.03, 3.05, 2.7, "wood")
     m.box(w + 0.03, 2.14, 2.38, w + 0.032, 3.01, 2.66, "paper")
     m.text("自主  創造", w + 0.034, 2.575, 2.52, 0.17, "black", "east")
@@ -342,12 +385,7 @@ def classroom_fit():
     for i in range(16):
         y, z = 0.8 + 0.31 * i, 1.33 + 0.45 * (i % 2) + bags.uniform(-0.02, 0.02)
         m.box(ROOM - 0.104, y, z, ROOM - 0.1, y + 0.21, z + 0.297, "paper", "east")
-    # curtains gathered beside the columns, on a rail
-    m.box(0.1, 0.05, 2.66, ROOM - 0.1, 0.09, 2.7, "alu")
-    for x0, x1 in ((0.12, 0.72), (BAY - 0.55, BAY + 0.55), (ROOM - 0.72, ROOM - 0.12)):
-        k = max(6, int((x1 - x0) / 0.075))
-        line = [(x0 + (x1 - x0) * i / k, 0.07 + (0.055 if i % 2 else -0.035)) for i in range(k + 1)]
-        m.sheet(line, 0.72, 2.66, "curtain")
+    curtains(m)
     return m
 
 
@@ -376,6 +414,122 @@ def classroom_desks():
             for dy in (0.015, 0.345):
                 m.box(x + 0.02, y + dy, 0.0, x + 0.04, y + dy + 0.02, 0.41, "steel", "top bottom", yaw=yaw)
                 m.box(x + 0.34, y + dy, 0.0, x + 0.36, y + dy + 0.02, 0.76, "steel", "bottom", yaw=yaw)
+    return m
+
+
+# --- art room: the shell of a classroom with other furniture ----------------------------------
+
+
+@module("art.fit")
+def art_fit():
+    """Blackboard, sinks along the back wall, shelves with plaster solids, pictures, easels."""
+    m = Module("art.fit")
+    w = 0.08
+    blackboard(m, w)
+    curtains(m)
+    m.box(1.1, 0.9, 0, 1.75, 2.3, 0.86, "wood", "bottom", solid=True)
+    m.box(1.05, 0.85, 0.86, 1.8, 2.35, 0.89, "wood.dark")
+    # sinks: a metal trough on a cupboard, taps, a splashback
+    x0, x1, y0, y1 = ROOM - 0.63, ROOM - 0.08, 0.6, 4.2
+    m.solid(x0, y0, 0, x1, y1, 0.86)
+    m.box(x0 + 0.05, y0 + 0.02, 0.08, x1, y1 - 0.02, 0.62, "paint.door", "top bottom east")
+    m.box(x0 + 0.1, y0 + 0.05, 0, x1, y1 - 0.05, 0.08, "black", "top bottom east")
+    for i in range(1, 6):
+        y = y0 + (y1 - y0) * i / 6
+        m.box(x0 + 0.046, y - 0.004, 0.1, x0 + 0.05, y + 0.004, 0.6, "black", "east top bottom")
+        m.box(x0 + 0.03, y - 0.075, 0.5, x0 + 0.045, y - 0.06, 0.58, "steel")
+    m.box(x0, y0, 0.62, x0 + 0.03, y1, 0.86, "alu", "")
+    m.box(x1 - 0.06, y0, 0.62, x1, y1, 0.86, "alu", "east")
+    for y in (y0, y1 - 0.03):
+        m.box(x0 + 0.03, y, 0.62, x1 - 0.06, y + 0.03, 0.86, "alu", "east west")
+    m.box(x0 + 0.03, y0 + 0.03, 0.62, x1 - 0.06, y1 - 0.03, 0.65, "alu", "bottom east west north south")
+    m.box(x1 - 0.02, y0, 0.86, x1, y1, 1.35, "steel.white", "east bottom")
+    for i in range(6):
+        y = y0 + 0.3 + 0.6 * i
+        m.rod((x1 - 0.18, y, 1.1), "x", 0.16, 0.012, "alu", 8)
+        m.rod((x1 - 0.17, y, 1.0), "z", 0.1, 0.011, "alu", 8)
+        m.box(x1 - 0.1, y - 0.03, 1.112, x1 - 0.085, y + 0.03, 1.124, "alu")
+    # drying shelves with boards and paper
+    y0, y1 = 4.5, 6.2
+    m.solid(x0, y0, 0, x1, y1, 1.9)
+    for y in (y0, (y0 + y1) / 2 - 0.015, y1 - 0.03):
+        m.box(x0, y, 0, x1, y + 0.03, 1.9, "wood", "bottom east")
+    for i in range(7):
+        z = 0.08 + 0.3 * i
+        m.box(x0 + 0.01, y0 + 0.03, z, x1, y1 - 0.03, z + 0.018, "wood", "east north south")
+    pick = random.Random(11)
+    for i in range(6):
+        for y in (y0 + 0.08, (y0 + y1) / 2 + 0.06):
+            for k in range(pick.randint(1, 3)):
+                z = 0.099 + 0.3 * i + 0.012 * k
+                yaw = (pick.uniform(-3, 3), x0 + 0.25, y + 0.3)
+                key = pick.choice(("paper", "desk", "paper", "wainscot"))
+                m.box(x0 + 0.04, y, z, x1 - 0.06, y + 0.6, z + 0.01, key, "bottom", yaw=yaw)
+    # plaster solids on a low cupboard below the windows
+    m.box(3.1, 0.12, 0, 5.9, 0.5, 0.72, "wood", "bottom south", solid=True)
+    m.box(3.07, 0.1, 0.72, 5.93, 0.53, 0.745, "wood.dark", "south")
+    for i in range(1, 4):
+        x = 3.1 + 0.7 * i
+        m.box(x - 0.004, 0.5, 0.04, x + 0.004, 0.503, 0.7, "black", "south top bottom")
+    z = 0.745
+    m.box(3.3, 0.2, z, 3.52, 0.42, z + 0.22, "plaster", "bottom", yaw=(24, 3.41, 0.31))
+    m.rod((3.86, 0.31, z), "z", 0.3, 0.09, "plaster", 20)
+    m.rod((4.25, 0.31, z), "z", 0.26, 0.12, "plaster", 6)
+    m.cone((4.68, 0.31, z), 0.32, 0.12, "plaster", 20)
+    m.cone((5.08, 0.31, z), 0.26, 0.14, "plaster", 4)
+    m.ball((5.5, 0.31, z + 0.115), 0.115, "plaster")
+    # studies on the wall above the sinks
+    for i in range(5):
+        x, y, z = ROOM - 0.08, 0.72 + 0.7 * i, 1.5
+        m.box(x - 0.02, y, z, x, y + 0.55, z + 0.42, "wood", "east")
+        m.box(x - 0.022, y + 0.025, z + 0.025, x - 0.02, y + 0.525, z + 0.395, "paper", "east")
+        lo = y + 0.07 + 0.05 * (i % 3)
+        m.box(x - 0.024, lo, z + 0.07, x - 0.022, y + 0.3, z + 0.2 + 0.03 * i, ("red", "felt", "chalkboard", "wood.dark", "wainscot")[i], "east")
+        m.box(x - 0.026, y + 0.26, z + 0.12, x - 0.024, y + 0.45, z + 0.34 - 0.02 * i, ("wainscot", "desk", "red", "felt", "black")[i], "east")
+    # easels
+    for x, y, key in ((1.55, 3.0, "paper"), (1.5, 4.15, "desk")):
+        easel(m, x, y, key)
+    return m
+
+
+def easel(m, x, y, key):
+    """Stands on three legs, with a canvas that leans back towards the north."""
+    lean = 0.24
+    for dx in (-0.28, 0.25):
+        m.prism([(y, 0), (y + 0.03, 0), (y + lean + 0.03, 1.5), (y + lean, 1.5)], x + dx, x + dx + 0.03, "wood")
+    m.prism([(y + 0.62, 0), (y + 0.65, 0), (y + lean + 0.03, 1.42), (y + lean, 1.42)], x - 0.015, x + 0.015, "wood")
+    z = 0.62
+    at = y + lean * z / 1.5
+    m.box(x - 0.36, at - 0.07, z - 0.03, x + 0.36, at + 0.01, z, "wood")
+    top = y + lean * (z + 0.72) / 1.5
+    m.prism([(at - 0.025, z), (at - 0.004, z), (top - 0.004, z + 0.72), (top - 0.025, z + 0.72)], x - 0.27, x + 0.27, key)
+    m.solid(x - 0.3, y, 0, x + 0.3, y + 0.6, 1.4)
+
+
+@module("art.tables")
+def art_tables():
+    """Six work tables with six stools each."""
+    m = Module("art.tables")
+    jitter = random.Random(5)
+    for cx in (3.3, 6.2):
+        for cy in (1.55, 3.6, 5.65):
+            m.box(cx - 0.9, cy - 0.45, 0.68, cx + 0.9, cy + 0.45, 0.72, "desk")
+            m.box(cx - 0.82, cy - 0.37, 0.6, cx + 0.82, cy + 0.37, 0.68, "steel", "top")
+            for dx in (-0.82, 0.78):
+                for dy in (-0.37, 0.33):
+                    m.box(cx + dx, cy + dy, 0, cx + dx + 0.04, cy + dy + 0.04, 0.6, "steel", "top bottom")
+            m.solid(cx - 0.9, cy - 0.45, 0, cx + 0.9, cy + 0.45, 0.72)
+            for i in (-1, 0, 1):
+                for side in (-1, 1):
+                    x = cx + 0.56 * i + jitter.uniform(-0.03, 0.03)
+                    y = cy + side * (0.5 + jitter.uniform(0, 0.06))
+                    yaw = (jitter.gauss(0, 7), x, y)
+                    m.box(x - 0.16, y - 0.14, 0.41, x + 0.16, y + 0.14, 0.44, "wood", yaw=yaw)
+                    m.box(x - 0.13, y - 0.11, 0.14, x + 0.13, y + 0.11, 0.155, "wood", yaw=yaw)
+                    for dx in (-0.14, 0.11):
+                        for dy in (-0.12, 0.09):
+                            m.box(x + dx, y + dy, 0, x + dx + 0.03, y + dy + 0.03, 0.41, "wood", "top bottom", yaw=yaw, turn=True)
+                m.solid(cx + 0.56 * i - 0.17, cy - 0.66, 0, cx + 0.56 * i + 0.17, cy + 0.66, 0.44)
     return m
 
 
@@ -603,9 +757,11 @@ def sign(text):
     """A room name plate that juts out over the corridor, readable from both ends."""
     m = Module("sign." + text)
     y, z = DEPTH + 0.08, 2.32
-    m.box(-0.012, y, z, 0.012, y + 0.42, z + 0.2, "steel.white")
+    # About 13 cm for every Japanese character, half of it for a Latin one.
+    long = max(0.42, 0.1 + 0.13 * sum(1.0 if ord(c) > 0x2E80 else 0.55 for c in text))
+    m.box(-0.012, y, z, 0.012, y + long, z + 0.2, "steel.white")
     for x, facing in ((-0.0135, "west"), (0.0135, "east")):
-        m.text(text, x, y + 0.21, z + 0.1, 0.13, "black", facing)
+        m.text(text, x, y + long / 2, z + 0.1, 0.13, "black", facing)
     return m
 
 
@@ -632,12 +788,19 @@ def poster(name, path):
     return m
 
 
-def register_from_site(root):
-    """Name plates for the rooms of every floor, and posters from textures/poster-*."""
-    names = set()
+def register_from_site(root, wanted):
+    """Name plates for every kind of room and for the numbers of the site's rooms, plates that were
+    asked for by name, and posters from textures/poster-*."""
+    plates, names = {}, {name[5:] for name in wanted if name.startswith("sign.")}
+    for path in glob.glob(os.path.join(root, "kit", "rooms", "*.json")):
+        with open(path, encoding="utf-8") as f:
+            plates[os.path.splitext(os.path.basename(path))[0]] = json.load(f).get("plate") or ""
+    names |= {text for text in plates.values() if text and "{id}" not in text}
     for path in glob.glob(os.path.join(root, "site", "floors", "*.json")):
         with open(path, encoding="utf-8") as f:
-            names |= {bay["sign"] for bay in json.load(f)["bays"] if bay.get("sign")}
+            for bay in json.load(f)["bays"]:
+                if "{id}" in plates.get(bay["room"], ""):
+                    names.add(plates[bay["room"]].replace("{id}", bay["id"]))
     for text in sorted(names):
         MODULES["sign." + text] = lambda t=text: sign(t)
     for path in sorted(glob.glob(os.path.join(root, "textures", "poster-*.png"))):
@@ -648,9 +811,12 @@ def register_from_site(root):
 def main():
     args = sys.argv[sys.argv.index("--") + 1 :]
     out, only = args[0], set(args[1:])
+    if args[1:] and args[1].startswith("@"):
+        with open(args[1][1:], encoding="utf-8-sig") as f:
+            only = set(f.read().split())
     started = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    register_from_site(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    register_from_site(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), only)
     unknown = only - set(MODULES)
     assert not unknown, f"unknown modules {sorted(unknown)}"
     surfaces.build()
@@ -664,7 +830,7 @@ def main():
     for name, build in MODULES.items():
         if not only or name in only:
             kept[name] = build().export(os.path.join(out, "mesh"))
-    kept = {k: kept[k] for k in sorted(kept) if k in MODULES}
+    kept = {k: kept[k] for k in sorted(kept) if k in MODULES or (only and k.startswith("sign."))}
     with open(index, "w", encoding="utf-8", newline="\n") as f:
         json.dump({"bay": BAY, "storey": STOREY, "modules": kept}, f, ensure_ascii=False, indent=1)
         f.write("\n")

@@ -400,6 +400,8 @@ impl Play {
             "eye": eye.to_array(),
             "forward": forward.to_array(),
             "area": self.area().map(|a| a.id.as_str()),
+            "area_kind": self.area().map(|a| a.kind.as_str()),
+            "area_name": self.area().map(|a| a.name.as_str()),
             "focus": self.focus.map(|i| self.usables[i].id.as_str()),
             "shot": self.shot,
             "open": self.usables.iter().filter(|u| u.open).map(|u| u.id.as_str()).collect::<Vec<_>>(),
@@ -432,6 +434,13 @@ impl Play {
             }
             "place" => {
                 self.walker.place(args::place(args)?);
+                self.find_focus();
+                self.apply_lamps(state)?;
+            }
+            "go" => {
+                let id = args::read::<args::UseIt>(args)?.id;
+                let place = self.site.places.iter().find(|p| p.id == id);
+                self.walker.place(place.with_context(|| format!("there is no place {id}"))?.pose);
                 self.find_focus();
                 self.apply_lamps(state)?;
             }

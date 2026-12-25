@@ -1,6 +1,7 @@
 //! The description files, as they are written by hand.
+use crate::check::{building_file, floor_file, room_file, Problems, CAMPUS, CORRIDORS, PRESENTATION, SOUNDS};
 use anyhow::{Context, Result};
-use school_schema::{Pose, Shot, TimeOfDay, Use};
+use school_schema::{Look, Pose, Shot, TimeOfDay, Use};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
 use std::{
@@ -31,6 +32,16 @@ pub struct Building {
     pub id: String,
     /// Files in site/floors, from the ground up.
     pub floors: Vec<String>,
+    /// The stairs go on to the roof. Absent: nobody gets there.
+    pub roof: Option<Roof>,
+}
+
+/// The roof as a storey: its id and name.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Roof {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Deserialize)]
@@ -48,9 +59,10 @@ pub struct Floor {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bay {
-    pub room: String,
+    /// Stays the same when the kind of room changes.
     pub id: String,
-    pub sign: Option<String>,
+    /// A file in kit/rooms.
+    pub room: String,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +79,48 @@ pub struct Room {
     pub lamps: Option<Lamps>,
     /// Where the name plate hangs.
     pub sign: Option<[f32; 3]>,
+    /// Its text; {id} stands for the id of the bay.
+    pub plate: Option<String>,
+    /// It has a flight up to the next storey, which must have such a room above it.
+    #[serde(default)]
+    pub stairs: bool,
+    /// Where a visitor of the room arrives.
+    pub arrive: Pose,
+    /// Camera moves for the tour, in the room's space.
+    pub shots: Vec<RoomShot>,
+    /// What stands around the stairs on the roof.
+    pub roof: Option<RoofExit>,
+    #[serde(default, rename = "use")]
+    pub uses: Vec<UsePart>,
+}
+
+impl Room {
+    pub fn plate_of(&self, id: &str) -> Option<String> {
+        self.plate.as_ref().map(|p| p.replace("{id}", id))
+    }
+    /// "教室 1-1", but not "美術室 美術室".
+    pub fn title(&self, id: &str) -> String {
+        match &self.plate {
+            Some(plate) if plate.contains("{id}") => format!("{}  {id}", self.name),
+            _ => self.name.clone(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoomShot {
+    pub from: Look,
+    pub to: Look,
+    pub seconds: f32,
+    pub fov: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoofExit {
+    pub mesh: String,
+    pub arrive: Pose,
     #[serde(default, rename = "use")]
     pub uses: Vec<UsePart>,
 }
@@ -173,7 +227,19 @@ pub struct Presentation {
     pub spawn: Pose,
     pub lamp_budget: usize,
     pub times: Vec<TimeOfDay>,
-    pub tour: Vec<Shot>,
+    pub tour: Vec<Stop>,
+}
+
+/// A stop of the tour: a camera move of a room, or one of its own.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stop {
+    /// "A-1F/1-1"
+    pub room: Option<String>,
+    /// Which of the room's moves; counted again from the first if it has fewer.
+    #[serde(default)]
+    pub shot: usize,
+    pub view: Option<Shot>,
 }
 
 /// audio/sounds.json: the clips of `audio.library` and the music.
@@ -238,20 +304,45 @@ fn read<T: DeserializeOwned>(path: &Path) -> Result<T> {
 }
 
 impl Source {
-    pub fn load(root: &Path) -> Result<Self> {
-        let campus: Campus = read(&root.join("site/campus.json"))?;
+    /// Width in bays.
+    pub fn width(&self, floor: &Floor) -> usize {
+        floor.bays.iter().filter_map(|b| self.rooms.get(&b.room)).map(|r| r.bays).sum()
+    }
+
+    /// The bays at which stairs begin.
+    pub fn stairs(&self, floor: &Floor) -> Vec<usize> {
+        let mut first = 0;
+        let mut found = vec![];
+        for room in floor.bays.iter().filter_map(|b| self.rooms.get(&b.room)) {
+            if room.stairs {
+                found.push(first);
+            }
+            first += room.bays;
+        }
+        found
+    }
+
+    pub fn room_ids(&self) -> impl Iterator<Item = String> + '_ {
+        let floors = self.buildings.iter().flat_map(|(_, floors)| floors);
+        floors.flat_map(|f| f.bays.iter().map(move |b| format!("{}/{}", f.id, b.id)))
+    }
+
+    /// A room that has no description becomes a problem; a file that cannot be read ends it.
+    pub fn load(root: &Path, problems: &mut Problems) -> Result<Self> {
+        let campus: Campus = read(&root.join(CAMPUS))?;
         let mut buildings = vec![];
         let mut rooms = BTreeMap::new();
         for placed in &campus.buildings {
-            let file = format!("site/buildings/{}.json", placed.file);
-            let building: Building = read(&root.join(file))?;
+            let building: Building = read(&root.join(building_file(&placed.file)))?;
             let mut floors = vec![];
             for name in &building.floors {
-                let floor: Floor = read(&root.join(format!("site/floors/{name}.json")))?;
-                for bay in &floor.bays {
-                    if !rooms.contains_key(&bay.room) {
-                        let file = root.join(format!("kit/rooms/{}.json", bay.room));
-                        rooms.insert(bay.room.clone(), read(&file)?);
+                let floor: Floor = read(&root.join(floor_file(name)))?;
+                for (i, bay) in floor.bays.iter().enumerate() {
+                    let file = room_file(&bay.room);
+                    if !root.join(&file).is_file() {
+                        problems.add(floor_file(name), format!("bays[{i}].room"), format!("there is no {file}"));
+                    } else if !rooms.contains_key(&bay.room) {
+                        rooms.insert(bay.room.clone(), read(&root.join(file))?);
                     }
                 }
                 floors.push(floor);
@@ -260,9 +351,9 @@ impl Source {
         }
         Ok(Self {
             kit: read(&root.join("content/campus/modules.json"))?,
-            corridors: read(&root.join("kit/corridors.json"))?,
-            presentation: read(&root.join("site/presentation.json"))?,
-            sounds: read(&root.join("audio/sounds.json"))?,
+            corridors: read(&root.join(CORRIDORS))?,
+            presentation: read(&root.join(PRESENTATION))?,
+            sounds: read(&root.join(SOUNDS))?,
             campus,
             buildings,
             rooms,

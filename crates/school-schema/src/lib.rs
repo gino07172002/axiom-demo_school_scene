@@ -21,6 +21,8 @@ pub struct Site {
     pub spawn: Pose,
     /// Named volumes; the first that holds a point names it.
     pub areas: Vec<Area>,
+    /// Where one can be put: every room, corridor and roof.
+    pub places: Vec<Place>,
     pub colliders: Vec<Collider>,
     pub lamps: Vec<LampGroup>,
     pub times: Vec<TimeOfDay>,
@@ -48,9 +50,20 @@ pub struct Pose {
 pub struct Area {
     pub id: String,
     pub name: String,
+    /// What it is: a file name in kit/rooms, "corridor" or "roof".
+    pub kind: String,
     pub floor: String,
     pub min: [f32; 3],
     pub max: [f32; 3],
+}
+
+/// `id` and `name` are those of the area.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    pub id: String,
+    pub name: String,
+    pub pose: Pose,
 }
 
 impl Area {

@@ -1,18 +1,40 @@
 # Rebuilds the campus from its descriptions. -Kit also rebuilds the models in Blender (about 20 s);
-# -Kit -Only a,b rebuilds just those modules.
-param([switch]$Kit, [string[]]$Only = @(), [switch]$Release)
+# -Kit -Only a,b rebuilds just those modules. Name plates the kit does not have yet are made without
+# being asked for. -Root builds the descriptions in another folder (acceptance/extend.ps1).
+param([switch]$Kit, [string[]]$Only = @(), [switch]$Release, [string]$Root = '')
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
+$repo = Split-Path $PSScriptRoot -Parent
+if (-not $Root) { $Root = $repo }
 . "$PSScriptRoot\env.ps1"
 $blender = 'D:\rust_learn\.tools\blender\blender-4.5.3-windows-x64\blender.exe'
-if ($Kit) {
-    & $blender -b --factory-startup --python-exit-code 1 -P "$root\blender\kit.py" -- "$root\content\campus" @Only |
-        Select-String -Pattern '^KIT|Error|assert'
-    if ($LASTEXITCODE) { throw "Blender failed ($LASTEXITCODE)" }
+function Models($names) {
+    # Names of rooms are Japanese; Blender reads its arguments as UTF-8 only from a file.
+    $list = "$Root\content\campus\wanted.txt"
+    [IO.File]::WriteAllLines($list, [string[]]@($names))
+    & $blender -b --factory-startup --python-exit-code 1 -P "$repo\blender\kit.py" -- "$Root\content\campus" "@$list" |
+        Select-String -Pattern '^KIT|Error|assert' | ForEach-Object { $_.Line }
+    $failed = $LASTEXITCODE
+    Remove-Item $list
+    if ($failed) { throw "Blender failed ($failed)" }
 }
-$profileArgs = if ($Release) { @('--release') } else { @() }
-Push-Location $root
+if ($Kit) { Models $Only }
+$folder = if ($Release) { 'release' } else { 'debug' }
+$tool = "$repo\target\$folder\school-build.exe"
+Push-Location $repo
 try {
-    cargo run -q -p school-build @profileArgs -- $root
-    if ($LASTEXITCODE) { throw "school-build failed ($LASTEXITCODE)" }
+    $profileArgs = if ($Release) { @('--release') } else { @() }
+    cargo build -q -p school-build @profileArgs
+    if ($LASTEXITCODE) { throw "cargo failed ($LASTEXITCODE)" }
+    $console = [Console]::OutputEncoding
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    try {
+        $said = @(& $tool $Root)
+        if ($LASTEXITCODE -eq 3 -and -not ($said[-1] -split ',' | Where-Object { $_ -notlike 'sign.*' })) {
+            "making $($said[-1])"
+            Models ($said[-1] -split ',')
+            $said = @(& $tool $Root)
+        }
+        $said
+    } finally { [Console]::OutputEncoding = $console }
+    if ($LASTEXITCODE) { throw "school-build refused ($LASTEXITCODE)" }
 } finally { Pop-Location }

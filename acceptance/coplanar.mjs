@@ -1,10 +1,11 @@
 // Finds surfaces that lie in one another and would flicker: pairs of triangles of the built campus
 // that face the same way along an axis, are less than GAP apart, overlap, and have different
-// materials. Pairs inside a solid do not count: nobody sees them. `node acceptance/coplanar.mjs`; exits with 1 when it finds any.
+// materials. Pairs inside a solid do not count: nobody sees them. `node acceptance/coplanar.mjs [ROOT]`; exits with 1 when it finds any.
 import fs from "node:fs";
 import path from "node:path";
 
-const root = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..", "content", "campus");
+const repo = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
+const root = path.join(process.argv[2] ?? repo, "content", "campus");
 const GAP = 0.0015; // m
 const AREA = 0.0002; // m2, below this nobody sees it
 

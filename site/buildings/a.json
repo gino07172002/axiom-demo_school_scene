@@ -1,4 +1,5 @@
 {
   "id": "A",
-  "floors": ["a-1f", "a-2f"]
+  "floors": ["a-1f", "a-2f"],
+  "roof": { "id": "A-RF", "name": "本館 屋上" }
 }
