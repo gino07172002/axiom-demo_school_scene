@@ -45,7 +45,9 @@
 
 需要 Windows、Rust(`x86_64-pc-windows-gnu`)、Node 24 與 Blender 4.5。
 
-> **目前只能在作者的電腦上建置。** `Cargo.toml` 以 commit 釘住本機的引擎 repo(`file:///D:/rust_learn`),這個 commit 還沒有推到 GitHub。推上去之後,把網址換成 GitHub 的即可。`scripts/env.ps1` 與 `scripts/build.ps1` 裡的工具路徑也是本機的。
+引擎以 commit 釘在 `Cargo.toml`,cargo 會自己從 GitHub 抓。第一次要編整個引擎,在作者的電腦上約 12–25 分鐘。
+
+> `scripts/env.ps1`(Rust 工具鏈)與 `scripts/build.ps1`(Blender)裡的路徑是作者電腦上的,在別的電腦請改成自己的。
 
 ```powershell
 node audio/render.mjs          # 音樂與音效(約 1 分鐘)

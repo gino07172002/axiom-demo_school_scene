@@ -10,9 +10,9 @@ publish = false
 # The engine is pinned to one commit: its working tree changes while its gaps are being filled.
 # Upgrading is a deliberate step (docs/plan-school.md, risk R6).
 [workspace.dependencies]
-axiom = { git = "file:///D:/rust_learn", rev = "53f74aa" }
-axiom-core = { git = "file:///D:/rust_learn", rev = "53f74aa" }
-axiom-runtime = { git = "file:///D:/rust_learn", rev = "53f74aa" }
+axiom = { git = "https://github.com/gino07172002/axiom-game-engine", rev = "911b8da" }
+axiom-core = { git = "https://github.com/gino07172002/axiom-game-engine", rev = "911b8da" }
+axiom-runtime = { git = "https://github.com/gino07172002/axiom-game-engine", rev = "911b8da" }
 school-schema = { path = "crates/school-schema" }
 school-plugin = { path = "crates/school-plugin" }
 anyhow = "1"

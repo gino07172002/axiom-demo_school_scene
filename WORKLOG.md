@@ -22,7 +22,7 @@
 - AUL 容器的框線要寫 `border_color` + `stroke_width`;`border` 靜默無效,`border_width` 會讓整份 HUD 停用。
 - `agy` 1.6.4 有 Lyria 音樂,但本帳號未開放(X-01);改用 `agy -p` 作曲、本地算繪。更正上一條的「沒有音訊工具」。
 
-**環境**:引擎以 `file:///D:/rust_learn` 的 `53f74aa` 釘住,該 commit 尚未推上 GitHub,別人還不能建置。
+**環境**:引擎改由 GitHub 取得,釘在 `911b8da`(與原本的 `53f74aa` 只差兩份文件,程式碼相同)。用 `cargo update --workspace` 換,其他套件版本不變。文件裡提到的 `53f74aa` 指同一份程式。
 
 ## 2026-12-25 — Claude (Opus 5.6) — 研究、規劃、驗收標準
 
