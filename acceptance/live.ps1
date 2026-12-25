@@ -23,6 +23,7 @@ function Send($request) {
 function School($action, $arguments = @{}) {
     $null = Send @{ op = 'command'; command = @{ kind = 'call'; capability = 'school'; action = $action; args = $arguments } }
 }
+function Bakes { (Send @{ op = 'observe' } | ConvertFrom-Json).observation.school.bakes }
 # A real mouse can turn the view while the window has it, so the player is put in place right before
 # each picture.
 function View($name, $place) { School place $place; Start-Sleep -Milliseconds 250; Picture $name }
@@ -54,6 +55,14 @@ try {
     School time @{ id = 'night'; seconds = 1 }; Start-Sleep 3; View 'prompt-switch-night' $switch
     School use @{ id = 'A-1F/1-1/switch' }; Start-Sleep 1; View 'prompt-dark-room' $switch
     View 'dark-room' @{ at = @(12.4, 0, -6.4); yaw = 236; pitch = -4 }
+    # Probes are baked for rooms that come near, not all the time.
+    Start-Sleep 12
+    $still = Bakes
+    Start-Sleep 3
+    if ((Bakes) -ne $still) { throw 'probes are baked again although nothing changes' }
+    foreach ($x in (14..44) + (44..14)) { School place @{ at = @($x, 0, -8.8); yaw = 90; pitch = 0 }; Start-Sleep -Milliseconds 60 }
+    Start-Sleep 1
+    "$((Bakes) - $still) probes baked on 60 m of corridor, $still before"
     Send @{ op = 'observe' } | Set-Content "$out\observe.json"
     $bad = Select-String -Path "$out\play.err" -Pattern 'disabled|panicked' | Select-Object -First 1
     if ($bad) { throw "the game reported: $($bad.Line)" }

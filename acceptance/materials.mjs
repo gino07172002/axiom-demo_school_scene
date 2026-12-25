@@ -8,6 +8,8 @@ const root = path.join(import.meta.dirname, "..");
 const folder = path.join(root, "content", "campus", "mesh");
 const plain = [
   [/^glass/, "透明,純色"],
+  [/^stain$/, "雨痕,疊在牆面上,只有透明度"],
+  [/^wire/, "圍網,只有透明度"],
   [/^tube\./, "燈管,自發光或純色"],
   [/^far/, "圍牆外的遠景,看不出起伏"],
   [/\.contact$/, "接觸陰影片,只有透明度"],

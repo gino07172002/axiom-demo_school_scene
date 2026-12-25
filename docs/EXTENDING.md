@@ -9,14 +9,14 @@
 缺少的門牌會自動用 Blender 補做。寫錯時不會輸出任何檔案,並列出**檔案、欄位、原因**,例如:
 
 ```
-site/floors/a-2f.json: bays: the floor is 7 bays wide and the one below it (A-1F) 5: its last rooms would stand on nothing
+site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1F) 13: its last rooms would stand on nothing
 ```
 
 | 檔案 | 決定什麼 |
 |---|---|
 | `site/campus.json` | 有哪些建物,放在哪裡(`at`:x 東、y 上、z 南,單位公尺;`yaw`:逆時針度數) |
-| `site/buildings/*.json` | 建物有哪些樓層(由下往上);有 `roof` 就能從樓梯走上屋頂 |
-| `site/floors/*.json` | 一層樓由西到東放哪些房間,走廊哪一格有出入口 |
+| `site/buildings/*.json` | 建物有哪些樓層(由下往上);有 `roof` 就能從樓梯走上屋頂,四周自動圍上圍網,`roof.parts` 是放在上面的東西 |
+| `site/floors/*.json` | 一層樓由西到東放哪些房間,走廊哪一格不是普通窗戶(出入口 `exit`、洗手台 `basin`、消防栓 `hydrant`,見 `kit/corridors.json`) |
 | `kit/rooms/*.json` | 一種房間:寬幾格、用哪些模型、門、燈、開關、門牌、到達點、導覽鏡頭 |
 
 一格(開間)寬 4.5 m,一層高 3.6 m。
@@ -33,28 +33,31 @@ site/floors/a-2f.json: bays: the floor is 7 bays wide and the one below it (A-1F
 
 ## 加一層樓
 
-1. 複製 `site/floors/a-2f.json` 成 `a-3f.json`,改 `id`、`name` 和每個房間的 `id`。
-2. 在 `site/buildings/a.json` 的 `floors` 最後加上 `"a-3f"`。
+1. 複製 `site/floors/a-3f.json` 成 `a-4f.json`,改 `id`、`name` 和教室的 `id`。
+2. 在 `site/buildings/a.json` 的 `floors` 最後加上 `"a-4f"`。
 
-樓梯要和下一層在同一格。屋頂和出入口會自動往上移。
+樓梯要和下一層在同一格。屋頂、圍網和屋頂上的東西會自動往上移,樓梯間的樓層牌也會跟著變(做到 6 樓為止;再高要在 `blender/kit.py` 加 `stair.number`)。
+
+拿掉一層就從 `floors` 刪掉那一項。標題畫面的導覽(`site/presentation.json` 的 `tour`)如果指到那層的房間,也要一起拿掉,否則建置會拒絕並說是哪一個。
 
 ## 加一棟建物
 
 1. 建立 `site/buildings/b.json` 和它的樓層檔。所有樓層的 `id` 在整個校園不能重複。
-2. 在 `site/campus.json` 的 `buildings` 加上 `{ "file": "b", "at": [45, 0, 15], "yaw": 90 }`。
+2. 在 `site/campus.json` 的 `buildings` 加上 `{ "file": "b", "at": [78, 0, 20], "yaw": 90 }`。
 
 `at` 是建物西南角的位置。建物不能重疊,也不能超出圍牆。
 
 ## 加一種房間
 
-複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/kit.py`,那裡每個 `@module` 函式產生一個 GLB;新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
+複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/`:校舍與教室在 `kit.py`,廁所在 `wc.py`,一格寬的小房間在 `office.py`,屋頂設施在 `roof.py`;每個 `@module` 函式產生一個 GLB。新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
 
 房型還有兩個選填欄位:
 
-- `daylight`:從窗戶照進來的天光,`{ "at": 窗中心, "size": [寬, 高], "range": 照多遠 }`。顏色與強度由時段決定(`site/presentation.json` 的 `daylight`),夜晚沒有。同時最多亮 `daylight_budget` 個窗。
-- 模型的 `far`:離房間 4 m 以上時換成的低面數替身,例如 `{ "mesh": "classroom.desks", "far": "classroom.desks.far" }`。
+- `daylight`:從窗戶照進來的天光,`{ "at": 窗中心, "size": [寬, 高], "range": 照多遠 }`。顏色與強度由時段決定(`site/presentation.json` 的 `daylight`),夜晚沒有。相鄰而且窗戶高度相同的房間共用一盞;同時最多亮 `daylight_budget` 盞。
+- 模型的 `far`:離房間 4 m 以上(可用 `reach` 改)時換成的低面數替身,例如 `{ "mesh": "classroom.desks", "far": "classroom.desks.far" }`。
+- 模型名稱裡的 `{level}` 會換成樓層的數字。
 
-只想換模型的樣子,改 `blender/kit.py` 裡同名的函式,或直接換掉 `content/campus/mesh` 的 GLB:所有同型房間會一起變。減面的做法見 [TRIANGLES.md](TRIANGLES.md)。
+只想換模型的樣子,改 `blender/` 裡同名的函式,或直接換掉 `content/campus/mesh` 的 GLB:所有同型房間會一起變。減面的做法見 [TRIANGLES.md](TRIANGLES.md)。
 
 ## 換海報、通知、板書、遠景
 
@@ -64,10 +67,10 @@ site/floors/a-2f.json: bays: the floor is 7 bays wide and the one below it (A-1F
 
 - 樓層比下一層寬或窄、上下層樓梯對不上、沒有樓梯
 - 門前或門後半公尺內有牆或家具,電燈開關被擋住
-- 一間房間或走廊附近的燈超過 `lamp_budget`
+- 站在某處時,6 m 內的燈超過 `lamp_budget`
 - 到達點在家具裡或沒有地板
 - 建物重疊或超出基地
-- 面數、顯存、反射探針超過上限(實際數字在 `content/campus/report.json`)
+- 面數、顯存、模型種類、燈、物件數超過上限(實際數字在 `content/campus/report.json`)
 - 找不到的房間、模型、音效、燈組、導覽房間,以及重複的 id
 
-驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、加到四層樓、加一棟建物並走一遍,只換一個模型檔,再確認 23 種錯誤都被拒絕。
+驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、減成兩層樓、加到四層樓、加一棟建物並走一遍,只換一個模型檔,再確認 26 種錯誤都被拒絕。

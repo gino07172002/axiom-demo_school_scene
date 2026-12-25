@@ -248,8 +248,8 @@ def _concrete_paint():
     g = np.random.default_rng(33).standard_normal((n, n))
     rain = _unit(np.fft.ifft2(np.fft.fft2(g) * np.exp(-(k[:, None] * 150) ** 2 - (k[None, :] * 9) ** 2)).real)
     joint = np.clip(1.5 - np.minimum(yy, 1 - yy) * n, 0, 1)
-    v = 1 + 0.05 * (a - 0.5) - 0.10 * np.clip(rain - 0.55, 0, 1) - 0.10 * joint
-    return _textured("ext.concrete", _srgb(206, 200, 186) * v[..., None], a * 0.4 - joint * 0.4, 0.86 + 0.1 * a, 0, 0.7, 1)
+    v = 1 + 0.05 * (a - 0.5) - 0.12 * np.clip(rain - 0.5, 0, 1) - 0.14 * joint
+    return _textured("ext.concrete", _srgb(188, 181, 165) * v[..., None], a * 0.4 - joint * 0.4, 0.86 + 0.1 * a, 0, 0.7, 1)
 
 
 def _ceiling_board():
@@ -274,8 +274,68 @@ def _vinyl():
 def _sand():
     n = 1024
     a, b = noise(n, 61, 60, 3), noise(n, 62, 2, 5)
-    v = 1 + 0.06 * (a - 0.5) + 0.10 * (b - 0.5)
+    # Little of the slow part: seen from the roof, it shows how the picture repeats.
+    v = 1 + 0.07 * (a - 0.5) + 0.03 * (b - 0.5)
     return _textured("ground.sand", _srgb(176, 158, 130) * v[..., None], a * 0.5 + b * 0.3, 0.94, 0, 0.6, 1)
+
+
+def _tiles(name, rgb, across, grout, vary, rough, n=512):
+    """Glazed tiles, `across` of them in a picture. The joints stay pale: dark ones flicker from
+    afar. GAP: E-01"""
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    u, v = (xx * across) % 1, (yy * across) % 1
+    edge = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v)) * n / across
+    joint = np.clip(1.6 - edge, 0, 1)
+    rng = np.random.default_rng(141)
+    tone = rng.random((across, across))[(yy * across).astype(int), (xx * across).astype(int)]
+    dirt = noise(n, 143, 2, 4)
+    base = _srgb(*rgb) * (1 + vary * (tone - 0.5) + 0.05 * (dirt - 0.5))[..., None]
+    base = base * (1 - joint)[..., None] + _srgb(*grout) * joint[..., None]
+    # Every tile lies a little differently, which breaks up what it mirrors.
+    lean = 0.05 * ((u - 0.5) * (tone - 0.5) + (v - 0.5) * (np.roll(tone, n // across) - 0.5))
+    return _textured(name, base, lean - 0.5 * joint, rough + 0.08 * dirt + 0.5 * joint, 0, 0.8, 1)
+
+
+def _stain():
+    """What the rain washes down a wall below a sill: streaks, 0 to 1 from the bottom up."""
+    n = 256
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    k = np.fft.fftfreq(n)
+    g = np.random.default_rng(151).standard_normal((n, n))
+    line = _unit(np.fft.ifft2(np.fft.fft2(g) * np.exp(-(k[:, None] * 300) ** 2 - (k[None, :] * 5) ** 2)).real)
+    broad = noise(n, 153, 3, 3)
+    length = 0.25 + 0.9 * _unit(noise(n, 155, 8, 2))[0][None, :]
+    fall = np.clip(1 - (1 - yy) / length, 0, 1) ** 1.3
+    alpha = np.clip(1.5 * (line - 0.42), 0, 1) * fall * 0.42 + 0.10 * broad * yy**3
+    # Nothing at the rim, or the sheet would show.
+    alpha *= np.clip(np.minimum(np.minimum(xx, 1 - xx) * 12, np.minimum(yy, 1 - yy) * 40), 0, 1)
+    return _faded("stain", (0.20, 0.19, 0.17), alpha)
+
+
+def _faded(name, color, alpha):
+    """One colour that covers what is behind it more or less, by a picture."""
+    m = _plain(name, color, 1.0)
+    image = bpy.data.images.new(name + ".c", alpha.shape[1], alpha.shape[0], alpha=True)
+    px = np.empty((*alpha.shape, 4), np.float32)
+    px[..., :3], px[..., 3] = color, alpha
+    image.pixels.foreach_set(px.ravel())
+    image.pack()
+    node = m.node_tree.nodes.new("ShaderNodeTexImage")
+    node.image = image
+    b = m.node_tree.nodes["Principled BSDF"]
+    m.node_tree.links.new(node.outputs[0], b.inputs["Base Color"])
+    m.node_tree.links.new(node.outputs[1], b.inputs["Alpha"])
+    m.surface_render_method = "BLENDED"
+    return m
+
+
+def _wire(name, n, alpha):
+    """Chain link, one mesh of it; soft lines, because there are no mip levels. GAP: E-01"""
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    line = np.minimum(np.abs((xx + yy) % 1 - 0.5), np.abs((xx - yy) % 1 - 0.5))
+    m = _faded(name, (0.55, 0.60, 0.57), np.clip(1.6 - line * n / 1.1, 0, 1) * alpha)
+    m.use_backface_culling = False
+    return m
 
 
 def load(path):
@@ -334,6 +394,9 @@ def build():
     add("red", _mottled("red", (176, 38, 32), 0.05, 0.5, 0.2, 115, 128, first=12), 2.0)
     add("black", _mottled("black", (44, 44, 47), 0.1, 0.5, 0.3, 117, 128, first=12), 2.0)
     add("glass", _plain("glass", (0.78, 0.88, 0.88), 0.05, alpha=0.11))
+    add("glass.sky", _plain("glass.sky", (0.60, 0.70, 0.78), 0.05, alpha=0.4))
+    add("water", _mottled("water", (150, 170, 172), 0.05, 0.04, 0.05, 177, 64, first=2), 1.0)
+    add("grip", _mottled("grip", (104, 102, 96), 0.12, 0.8, 0.5, 179, 128, first=12), 2.0)
     add("glass.frost", _plain("glass.frost", (0.88, 0.92, 0.91), 0.55, alpha=0.62))
     add("tube.off", _plain("tube.off", (0.86, 0.87, 0.86), 0.3))
     add("tube.on", _plain("tube.on", (1.0, 0.98, 0.93), 0.3, emission=9.0))
@@ -341,6 +404,30 @@ def build():
     add("cloth.red", _mottled("cloth.red", (142, 52, 48), 0.12, 0.85, 0.8, 123, 256, first=48), 1.5)
     add("cloth.grey", _mottled("cloth.grey", (118, 122, 126), 0.12, 0.88, 0.8, 125, 256, first=48), 1.5)
     add("bin.blue", _mottled("bin.blue", (62, 104, 150), 0.04, 0.5, 0.2, 127, 128, first=12), 2.0)
+    # Toilets
+    add("tile.wall", _tiles("tile.wall", (232, 233, 228), 5, (196, 197, 192), 0.05, 0.12), 2.0)
+    add("tile.floor", _tiles("tile.floor", (142, 154, 160), 8, (124, 133, 137), 0.10, 0.30), 1.25)
+    add("ceramic", _mottled("ceramic", (234, 235, 231), 0.02, 0.22, 0.03, 145, 128, first=4), 1.0)
+    # Inside a bowl, where less light arrives than the engine believes.
+    add("ceramic.in", _mottled("ceramic.in", (208, 210, 207), 0.02, 0.22, 0.03, 181, 64, first=4), 1.0)
+    add("ceramic.deep", _mottled("ceramic.deep", (172, 176, 174), 0.03, 0.22, 0.03, 183, 64, first=4), 1.0)
+    add("seat", _mottled("seat", (230, 227, 217), 0.02, 0.32, 0.05, 167, 64, first=4))
+    add("mirror", _mottled("mirror", (219, 227, 224), 0.01, 0.02, 0.0, 169, 64, metal=1, first=2))
+    add("panel.men", _mottled("panel.men", (168, 188, 199), 0.03, 0.35, 0.15, 147, 128, first=8), 1.0)
+    add("panel.women", _mottled("panel.women", (222, 196, 186), 0.03, 0.35, 0.15, 149, 128, first=8), 1.0)
+    add("sign.men", _mottled("sign.men", (33, 76, 148), 0.03, 0.5, 0.05, 171, 64, first=4))
+    add("sign.women", _mottled("sign.women", (194, 56, 69), 0.03, 0.5, 0.05, 173, 64, first=4))
+    add("stone", _mottled("stone", (150, 153, 152), 0.16, 0.3, 0.1, 157, 256, first=48), 1.0)
+    add("lemon", _mottled("lemon", (237, 204, 56), 0.05, 0.55, 0.2, 175, 64, first=4))
+    # Outside
+    add("stain", _stain())
+    add("wire", _wire("wire", 32, 0.9), 1 / 0.07)
+    # Twice as wide and fainter: from afar it still looks like a fence, and does not flicker.
+    add("wire.far", _wire("wire.far", 16, 0.4), 1 / 0.07 / 2)
+    add("tank", _mottled("tank", (214, 210, 194), 0.06, 0.55, 0.3, 159, 256), 0.5)
+    add("roof.coat", _mottled("roof.coat", (128, 141, 134), 0.14, 0.8, 0.7, 161), 0.4)
+    add("cardboard", _mottled("cardboard", (186, 150, 108), 0.07, 0.85, 0.4, 163, 256, first=24), 1.0)
+    add("globe", _mottled("globe", (92, 136, 164), 0.5, 0.35, 0.1, 165, 128, first=3), 1.0)
     textures = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "textures")
     # Beyond the wall around the plot, too far away for a relief.
     add("far", _cut_out("far", os.path.join(textures, "far.png"), 0.95))

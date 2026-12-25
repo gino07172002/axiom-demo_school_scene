@@ -8,11 +8,17 @@ import path from "node:path";
 
 const dir = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const root = process.argv[2];
+// Where some rooms begin; the storeys are 3.6 m high.
+const [MEN, WOMEN, SMALL, F2, F3, RF] = [22.5, 27, 49.5, 3.6, 7.2, 10.86];
 const fixed = [
-  { name: "facade-south", eye: [31, 4.2, 22], target: [10, 3.4, 0], fov: 48 },
-  { name: "yard-north", eye: [-5, 2.6, -25], target: [10, 3.2, -10], fov: 52 },
+  { name: "facade-south", eye: [66, 7.5, 36], target: [28, 4.6, 0], fov: 50 },
+  { name: "facade-near", eye: [15, 1.6, 15], target: [7, 6.6, 0], fov: 64 },
+  { name: "yard-north", eye: [-9, 2.6, -29], target: [16, 5.2, -10], fov: 56 },
   { name: "exit-near", eye: [3.6, 1.55, -14.6], target: [2.1, 1.5, -10], fov: 58 },
   { name: "corridor-1f", eye: [21.2, 1.55, -8.9], target: [4, 1.35, -8.75], fov: 60 },
+  { name: "corridor-2f", eye: [35.5, 5.15, -8.6], target: [18, 4.8, -8.9], fov: 60 },
+  { name: "basin-near", eye: [17.2, 1.5, -8.2], target: [20.2, 0.75, -9.8], fov: 60 },
+  { name: "hydrant-near", eye: [37.8, 1.5, -8.0], target: [39.6, 1.0, -10], fov: 58 },
   { name: "classroom-back", eye: [12.7, 1.6, -6.7], target: [5.0, 1.15, -2.8], fov: 62 },
   { name: "classroom-front", eye: [6.1, 1.6, -1.2], target: [13.0, 1.1, -5.2], fov: 62 },
   { name: "classroom-window", eye: [6.4, 1.55, -6.6], target: [11.5, 1.15, -0.6], fov: 62 },
@@ -22,6 +28,13 @@ const fixed = [
   { name: "door-near", eye: [5.2, 1.55, -9.4], target: [5.6, 1.25, -7.5], fov: 62 },
   { name: "stairs-up", eye: [1.2, 1.55, -8.4], target: [2.3, 1.75, -2.0], fov: 66 },
   { name: "stairs-down", eye: [3.4, 5.15, -6.6], target: [1.6, 2.4, -1.0], fov: 66 },
+  { name: "men-near", eye: [MEN + 2.6, 1.55, -5.0], target: [MEN + 0.6, 0.85, -2.2], fov: 62 },
+  { name: "women-basins", eye: [WOMEN + 1.9, 1.55, -4.7], target: [WOMEN + 3.3, 1.15, -7.3], fov: 62 },
+  { name: "store-window", eye: [SMALL + 2.3, 1.6, -1.1], target: [SMALL + 2.9, 0.95, -6.0], fov: 64 },
+  { name: "council-board", eye: [SMALL + 3.4, F3 + 1.55, -5.6], target: [SMALL + 0.6, F3 + 1.05, -2.4], fov: 62 },
+];
+const doors = [
+  { name: "cubicle-near", eye: [WOMEN + 2.05, 1.55, -2.62], target: [WOMEN + 3.9, 0.55, -2.36], fov: 62, use: "A-1F/wc-women/cubicle-e3" },
 ];
 const report = JSON.parse(fs.readFileSync(path.join(root ?? path.join(dir, ".."), "content/campus/report.json"), "utf8"));
 const arrivals = report.views.map(({ kind, at: { at, yaw, pitch } }) => {
@@ -32,8 +45,10 @@ const arrivals = report.views.map(({ kind, at: { at, yaw, pitch } }) => {
 });
 const plate = { name: "plate-2f", eye: [7.6, 5.2, -9.5], target: [4.8, 5.85, -7.7], fov: 50 };
 const roof = [
-  { name: "roof-door", eye: [12, 8.9, -9.2], target: [3.4, 8.6, -6.5], fov: 58, feet: [12, 7.26, -9.2] },
-  { name: "facade-roof", eye: [-9, 11.5, -19], target: [5, 7.2, -5], fov: 50 },
+  { name: "roof-door", eye: [9.4, RF + 1.6, -9.2], target: [3.4, RF + 1.25, -7.6], fov: 60 },
+  { name: "roof-tank", eye: [29.5, RF + 1.6, -9.0], target: [36, RF + 1.0, -5.6], fov: 60 },
+  { name: "roof-fence", eye: [27, RF + 1.6, -3.4], target: [21, RF + 1.0, 4], fov: 62 },
+  { name: "facade-roof", eye: [-15, 19, -27], target: [15, 10.5, -5], fov: 50 },
 ];
 const only = process.env.SHOTS?.split(",");
 // SHOTS=random: 24 places nobody chose, 16 in a classroom and 8 outside, for acceptance/differ.py.
@@ -46,7 +61,7 @@ const random = Array.from({ length: 24 }, (_, i) => {
   const ahead = [Math.sin(turn) * Math.cos(dip), Math.sin(dip), Math.cos(turn) * Math.cos(dip)];
   return { name: `random-${String(i).padStart(2, "0")}`, eye, target: eye.map((v, k) => v + 3 * ahead[k]), fov: 66 };
 });
-const cameras = (root ? [fixed[0], plate, ...arrivals] : [...fixed, plate, ...roof, ...arrivals, ...(only?.includes("random") ? random : [])]).filter((c) => !only || only.some((o) => c.name.startsWith(o)));
+const cameras = (root ? [fixed[0], plate, ...arrivals] : [...fixed, plate, ...roof, ...arrivals, ...doors, ...(only?.includes("random") ? random : [])]).filter((c) => !only || only.some((o) => c.name.startsWith(o)));
 if (!cameras.length) throw new Error("no such camera");
 for (const time of ["morning", "noon", "evening", "night"]) {
   const setup = [
@@ -55,10 +70,16 @@ for (const time of ["morning", "noon", "evening", "night"]) {
   ];
   // The lamps that shine depend on where the player stands: put them where the camera is.
   const shots = cameras.map((c, i) => {
-    const storey = c.eye[1] > 3.6 && c.eye[2] < 0 && c.eye[2] > -10 ? 3.6 : 0;
-    const { feet, ...camera } = c;
-    const place = { at: feet ?? [c.eye[0], storey, c.eye[2]], yaw: 0 };
-    return { ...camera, name: `${time}-${c.name}`, commands: [...(i ? [] : setup), { kind: "call", capability: "school", action: "place", args: place }] };
+    const inside = c.eye[2] < 0 && c.eye[2] > -10;
+    const storey = !inside ? 0 : c.eye[1] > RF ? RF : 3.6 * Math.floor(c.eye[1] / 3.6);
+    const { feet, use, ...camera } = c;
+    // The player looks there too: that decides which probes are baked first.
+    const [x, y, z] = c.target.map((v, k) => v - c.eye[k]);
+    const degrees = (rad) => (rad * 180) / Math.PI;
+    const place = { at: feet ?? [c.eye[0], storey, c.eye[2]], yaw: degrees(Math.atan2(x, -z)), pitch: degrees(Math.atan2(y, Math.hypot(x, z))) };
+    const call = (action, args) => ({ kind: "call", capability: "school", action, args });
+    const commands = [...(i ? [] : setup), call("place", place), ...(use ? [call("use", { id: use })] : [])];
+    return { ...camera, name: `${time}-${c.name}`, commands, ...(use ? { wait_frames: 120 } : {}) };
   });
-  fs.writeFileSync(path.join(root ?? dir, `shots-${time}.json`), JSON.stringify({ default_wait_frames: 24, default_fov: 60, shots }, null, 1) + "\n");
+  fs.writeFileSync(path.join(root ?? dir, `shots-${time}.json`), JSON.stringify({ default_wait_frames: 32, default_fov: 60, shots }, null, 1) + "\n");
 }

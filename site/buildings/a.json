@@ -1,5 +1,17 @@
 {
   "id": "A",
-  "floors": ["a-1f", "a-2f"],
-  "roof": { "id": "A-RF", "name": "本館 屋上" }
+  "floors": ["a-1f", "a-2f", "a-3f"],
+  "roof": {
+    "id": "A-RF",
+    "name": "本館 屋上",
+    "parts": [
+      { "mesh": "roof.clock", "at": [2.25, 1.35, 0.18] },
+      { "mesh": "roof.mast", "at": [2.4, 3.76, -4.0] },
+      { "mesh": "roof.tank", "at": [34.0, 0.06, -6.9] },
+      { "mesh": "roof.units", "at": [10.5, 0.06, -7.4] },
+      { "mesh": "roof.units", "at": [40.5, 0.06, -1.2] },
+      { "mesh": "roof.vent", "at": [24.75, 0.06, -2.2] },
+      { "mesh": "roof.vent", "at": [29.25, 0.06, -2.2] }
+    ]
+  }
 }

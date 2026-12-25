@@ -1,0 +1,47 @@
+{
+  "name": "男子トイレ",
+  "bays": 1,
+  "facade": "facade.wc",
+  "parts": [
+    { "mesh": "wc.shell" },
+    { "mesh": "wc.men" }
+  ],
+  "lamps": {
+    "fixture": "small.lamps",
+    "light": { "at": [2.25, 2.9, -3.5], "size": [0.4, 4.4], "intensity": 3.0, "range": 7.5 }
+  },
+  "daylight": { "at": [2.25, 2.08, -0.16], "size": [3.0, 1.0], "range": 8 },
+  "sign": [0.1, 0, 0],
+  "plate": "男子トイレ",
+  "arrive": { "at": [2.25, 0, -5.4], "yaw": 196 },
+  "shots": [
+    { "from": { "eye": [2.3, 1.7, -5.7], "target": [1.2, 0.9, -1.0] }, "to": { "eye": [2.2, 1.5, -4.6], "target": [1.0, 0.9, -0.6] }, "seconds": 7, "fov": 64 }
+  ],
+  "use": [
+    {
+      "id": "cubicle-e1", "name": "廁所隔間門", "mesh": "wc.door.men", "at": [2.98, 0, -0.21], "yaw": 90,
+      "center": [0.31, 1.04, 0], "half": [0.31, 0.95, 0.03],
+      "action": { "kind": "swing", "degrees": -85, "seconds": 0.7 }, "sound": "door.swing"
+    },
+    {
+      "id": "cubicle-e2", "name": "廁所隔間門", "mesh": "wc.door.men", "at": [2.98, 0, -1.13], "yaw": 90,
+      "center": [0.31, 1.04, 0], "half": [0.31, 0.95, 0.03],
+      "action": { "kind": "swing", "degrees": -85, "seconds": 0.7 }, "sound": "door.swing"
+    },
+    {
+      "id": "cubicle-e3", "name": "廁所隔間門", "mesh": "wc.door.men", "at": [2.98, 0, -2.05], "yaw": 90,
+      "center": [0.31, 1.04, 0], "half": [0.31, 0.95, 0.03],
+      "action": { "kind": "swing", "degrees": -85, "seconds": 0.7 }, "sound": "door.swing"
+    },
+    {
+      "id": "cubicle-e4", "name": "廁所隔間門", "mesh": "wc.door.men", "at": [2.98, 0, -2.97], "yaw": 90,
+      "center": [0.31, 1.04, 0], "half": [0.31, 0.95, 0.03],
+      "action": { "kind": "swing", "degrees": -85, "seconds": 0.7 }, "sound": "door.swing"
+    },
+    {
+      "id": "switch", "name": "電燈", "mesh": "switch.plate", "at": [1.68, 1.15, -7.408],
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

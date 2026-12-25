@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { Walk, climb } from "./walk.mjs";
+import { Walk, climb, lamps } from "./walk.mjs";
 
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const root = path.join(here, "..");
@@ -17,14 +17,13 @@ const edit = (dir, file, change) => {
   const value = fs.existsSync(at) ? JSON.parse(fs.readFileSync(at, "utf8")) : {};
   fs.writeFileSync(at, JSON.stringify(change(value) ?? value, null, 2));
 };
-const storey = (n) => ({
-  id: `A-${n}F`,
-  name: `本館 ${n}階`,
-  bays: [{ id: "stair", room: "stair" }, { id: `${n}-1`, room: "classroom" }, { id: `${n}-2`, room: "classroom" }],
-});
-const higher = (storeys) => (dir) => {
-  for (let n = 3; n <= storeys; n++) edit(dir, `site/floors/a-${n}f.json`, () => storey(n));
+/** Another storey on top like the second one. */
+const storey = (dir, n) => JSON.parse(fs.readFileSync(path.join(dir, "site/floors/a-2f.json"), "utf8").replaceAll("A-2F", `A-${n}F`).replaceAll("2階", `${n}階`).replace(/"2-(\d)"/g, `"${n}-$1"`));
+const high = (storeys) => (dir) => {
+  for (let n = 4; n <= storeys; n++) edit(dir, `site/floors/a-${n}f.json`, () => storey(dir, n));
   edit(dir, "site/buildings/a.json", (b) => void (b.floors = Array.from({ length: storeys }, (_, i) => `a-${i + 1}f`)));
+  // The tour must not stop where there is nothing any more.
+  edit(dir, "site/presentation.json", (p) => void (p.tour = p.tour.filter((stop) => !stop.room || Number(stop.room[2]) <= storeys)));
 };
 const annex = (at, yaw) => (dir) => {
   edit(dir, "site/floors/b-1f.json", () => ({ ...JSON.parse(fs.readFileSync(path.join(dir, "site/floors/a-1f.json"))), id: "B-1F", name: "別館 1階" }));
@@ -47,7 +46,7 @@ const good = {
         .wait(10)
         .check("/focus", "eq", "A-2F/2-1/switch")
         .use()
-        .check("/lamps_on", "eq", ["A-1F/1-1", "A-1F/1-2", "A-1F/corridor", "A-2F/2-2", "A-2F/corridor", "A-RF/corridor"])
+        .check("/lamps_on", "eq", lamps.filter((id) => id !== "A-2F/2-1"))
         .call("place", { at: [5.4, 3.6, -8.6], yaw: 180, pitch: 0 })
         .ahead(120)
         .check("/feet/2", "lt", -7.7)
@@ -66,14 +65,14 @@ const good = {
     walk: () => new Walk().call("go", { id: "A-1F/1-2" }).wait(10).check("/area_kind", "eq", "classroom").call("go", { id: "A-2F/2-1" }).wait(10).check("/area_kind", "eq", "classroom"),
   },
   // A1-2
-  "three-storeys": { change: higher(3), walk: () => climb("A", 3) },
-  "four-storeys": { change: higher(4), walk: () => climb("A", 4) },
+  "two-storeys": { change: high(2), walk: () => climb("A", 2) },
+  "four-storeys": { change: high(4), walk: () => climb("A", 4) },
   // A1-3, turned by a right angle: its north side looks west.
   annex: {
-    change: annex([45, 0, 15], 90),
+    change: annex([78, 0, 20], 90),
     walk: () =>
       new Walk()
-        .call("place", { at: [31, 0, 13.2], yaw: 90, pitch: 0 })
+        .call("place", { at: [64, 0, 18.2], yaw: 90, pitch: 0 })
         .ahead(140)
         .check("/focus", "eq", "B-1F/corridor/0/exit-west")
         .use()
@@ -91,19 +90,12 @@ const bad = {
   "stairs that do not meet": [floor2((f) => f.bays.push(f.bays.shift())), "site/floors/a-2f.json: bays: ", "would not meet"],
   "a door against a wall": [classroom((r) => (r.use[0].at[0] = 3.4)), "kit/rooms/classroom.json: use[0].at: ", "nobody can walk through"],
   "a cupboard before the switch": [classroom((r) => r.parts.push({ mesh: "door.slide", at: [2.0, 0, -7.0], solid: [0.8, 1.8, 0.4] })), "kit/rooms/classroom.json: use[2].at: ", "nobody can reach it"],
-  "too many lamps": [
-    (dir) => {
-      edit(dir, "kit/corridors.json", (c) => void (c.lamps.every = 1));
-      for (const n of [1, 2]) edit(dir, `site/floors/a-${n}f.json`, (f) => void f.bays.push({ id: "stair-east", room: "stair" }));
-    },
-    "site/floors/a-1f.json: bays: ",
-    "lamp_budget",
-  ],
+  "too many lamps": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.lamp_budget = 3)), "site/floors/a-1f.json: bays: ", "lamp_budget"],
   "stairs that end below the roof": [(dir) => edit(dir, "kit/rooms/stair.json", (r) => void delete r.roof), "kit/rooms/stair.json: roof: ", "would end below it"],
   "an unknown room": [floor2((f) => (f.bays[1].room = "artt")), "site/floors/a-2f.json: bays[1].room: ", "there is no kit/rooms/artt.json"],
   "the same id twice": [floor2((f) => (f.bays[2].id = "2-1")), "site/floors/a-2f.json: bays[2].id: ", "twice"],
   "a floor used twice": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.floors[1] = "a-1f")), "site/buildings/a.json: floors[1]: ", "used twice"],
-  "a corridor bay that is not there": [floor2((f) => (f.corridor = { 9: "exit" })), "site/floors/a-2f.json: corridor.9: ", "5 bays wide"],
+  "a corridor bay that is not there": [floor2((f) => (f.corridor = { 13: "exit" })), "site/floors/a-2f.json: corridor.13: ", "13 bays wide"],
   "an unknown corridor": [floor2((f) => (f.corridor = { 0: "gate" })), "site/floors/a-2f.json: corridor.0: ", "no kind gate"],
   "a building in a building": [annex([15, 0, 0], 0), "site/campus.json: buildings[1].at: ", "stands in buildings[0]"],
   "a building outside the plot": [annex([100, 0, 0], 0), "site/campus.json: buildings[1].at: ", "outside the plot"],
@@ -115,8 +107,11 @@ const bad = {
   "no sound": [classroom((r) => (r.use[2].sound = "clack")), "kit/rooms/classroom.json: use[2].sound: ", "no clip clack"],
   "a window without a size": [classroom((r) => (r.daylight.size = [8, 0])), "kit/rooms/classroom.json: daylight: ", "must be positive"],
   "an unknown stand-in": [classroom((r) => (r.parts[2].far = "classroom.desks.farr")), "kit/rooms/classroom.json: parts[2].far: ", "no module classroom.desks.farr"],
+  "a stand-in shown from inside": [classroom((r) => (r.parts[2].reach = 0)), "kit/rooms/classroom.json: parts[2].reach: ", "at least 1 m"],
   "an unknown backdrop": [(dir) => edit(dir, "site/campus.json", (c) => void (c.backdrop = ["site.farr"])), "site/campus.json: backdrop[0]: ", "no module site.farr"],
-  "a lamp interval of 0": [(dir) => edit(dir, "kit/corridors.json", (c) => void (c.lamps.every = 0)), "kit/corridors.json: lamps.every: ", "at least 1"],
+  "a lamp without a size": [(dir) => edit(dir, "kit/corridors.json", (c) => void (c.lamps.light.size = [4, 0])), "kit/corridors.json: lamps.light: ", "must be positive"],
+  "an unknown thing on the roof": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.roof.parts[2].mesh = "roof.tnak")), "site/buildings/a.json: roof.parts[2].mesh: ", "no module roof.tnak"],
+  "a storey without a number": [high(7), "kit/rooms/stair.json: parts[5].mesh: ", "no module stair.number.7"],
 };
 
 /** The descriptions with a change; `models` also takes the kit's modules, for a pack that runs. */

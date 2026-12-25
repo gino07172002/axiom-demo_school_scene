@@ -1,0 +1,16 @@
+{
+  "id": "A-3F",
+  "name": "本館 3階",
+  "bays": [
+    { "id": "stair", "room": "stair" },
+    { "id": "3-1", "room": "classroom" },
+    { "id": "3-2", "room": "classroom" },
+    { "id": "wc-men", "room": "wc-men" },
+    { "id": "wc-women", "room": "wc-women" },
+    { "id": "3-3", "room": "classroom" },
+    { "id": "3-4", "room": "classroom" },
+    { "id": "council", "room": "council" },
+    { "id": "stair-east", "room": "stair" }
+  ],
+  "corridor": { "4": "basin", "8": "hydrant" }
+}

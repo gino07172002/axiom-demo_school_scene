@@ -1,6 +1,6 @@
 //! What is wrong with the descriptions. Everything is reported at once, with the file, the field
 //! and the reason, and nothing is written while a problem is left.
-use crate::describe::{Lamps, Source, UsePart};
+use crate::describe::{Lamps, Part, Room, Source, UsePart};
 use glam::{Mat3, Quat, Vec3};
 use school_schema::{Collider, Use};
 use std::{
@@ -96,6 +96,9 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
                 None => {}
             }
             self::floor(s, p, &floor_file(name), floor);
+            for room in floor.bays.iter().filter_map(|b| Some((&b.room, s.rooms.get(&b.room)?))) {
+                numbered(s, p, room, i, floors.len() + usize::from(building.roof.is_some()));
+            }
             let Some(below) = i.checked_sub(1).map(|i| &floors[i]) else { continue };
             // A room without a description has no width; that it has none is reported already.
             if [floor, below].iter().any(|f| f.bays.iter().any(|b| !s.rooms.contains_key(&b.room))) {
@@ -118,6 +121,12 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
             });
         }
         if let Some(roof) = &building.roof {
+            for name in ["roof.fence", "roof.fence.side", "roof.fence.end"].iter().flat_map(|n| [n.to_string(), format!("{n}.far")]) {
+                module(s, p, &name, &file, "roof".into());
+            }
+            for (i, part) in roof.parts.iter().enumerate() {
+                self::part(s, p, &file, format!("roof.parts[{i}]"), part);
+            }
             if let Some(other) = storeys.insert(&roof.id, file.clone()) {
                 p.add(&file, "roof.id", format!("{} is also the id in {other}", roof.id));
             }
@@ -135,12 +144,7 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
         p.check(room.bays > 0, &file, "bays", || "a room is at least one bay wide".into());
         module(s, p, &room.facade, &file, "facade".into());
         for (i, part) in room.parts.iter().enumerate() {
-            module(s, p, &part.mesh, &file, format!("parts[{i}].mesh"));
-            if let Some(far) = &part.far {
-                module(s, p, far, &file, format!("parts[{i}].far"));
-            }
-            let solid = part.solid.map_or(true, |v| v.iter().all(|v| *v > 0.0));
-            p.check(solid, &file, format!("parts[{i}].solid"), || "every size must be positive".into());
+            self::part(s, p, &file, format!("parts[{i}]"), part);
         }
         p.check(room.sign.is_some() == room.plate.is_some(), &file, "sign", || {
             "sign (where the plate hangs) and plate (its text) go together".into()
@@ -226,10 +230,34 @@ fn module(s: &Source, p: &mut Problems, name: &str, file: &str, field: String) {
     }
 }
 
+fn part(s: &Source, p: &mut Problems, file: &str, field: String, part: &Part) {
+    // Which numbers there must be depends on the building.
+    if !part.mesh.contains("{level}") {
+        module(s, p, &part.mesh, file, format!("{field}.mesh"));
+    }
+    if let Some(far) = &part.far {
+        module(s, p, far, file, format!("{field}.far"));
+        p.check(part.reach >= 1.0, file, format!("{field}.reach"), || "must be at least 1 m".into());
+    }
+    let solid = part.solid.map_or(true, |v| v.iter().all(|v| *v > 0.0));
+    p.check(solid, file, format!("{field}.solid"), || "every size must be positive".into());
+}
+
+/// The modules of a room that differ by storey.
+fn numbered(s: &Source, p: &mut Problems, (name, room): (&String, &Room), level: usize, levels: usize) {
+    for (i, part) in room.parts.iter().enumerate() {
+        if part.mesh.contains("{level}") && part.on.holds(level, levels) {
+            module(s, p, &part.mesh_at(level), &room_file(name), format!("parts[{i}].mesh"));
+        }
+    }
+}
+
 fn lamps(s: &Source, p: &mut Problems, file: &str, lamps: &Lamps) {
     module(s, p, &lamps.fixture, file, "lamps.fixture".into());
     module(s, p, &format!("{}.lit", lamps.fixture), file, "lamps.fixture".into());
-    p.check(lamps.every > 0, file, "lamps.every", || "must be at least 1".into());
+    p.check(lamps.light.size.iter().chain([&lamps.light.range]).all(|v| *v > 0.0), file, "lamps.light", || {
+        "size and range must be positive".into()
+    });
     let group = lamps.group.as_deref();
     p.check(matches!(group, None | Some("corridor")), file, "lamps.group", || {
         format!("{} is not a lamp group: \"corridor\" or nothing", group.unwrap_or_default())

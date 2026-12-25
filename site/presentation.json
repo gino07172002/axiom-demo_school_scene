@@ -50,9 +50,9 @@
     },
     {
       "id": "night", "name": "夜晚", "lamps": true,
-      "sun": { "azimuth": 210, "altitude": 42, "color": [0.55, 0.68, 1.0], "intensity": 0.16 },
+      "sun": { "azimuth": 210, "altitude": 42, "color": [0.55, 0.68, 1.0], "intensity": 0.24 },
       "environment": {
-        "ambient": { "mode": "sky", "intensity": 0.9 },
+        "ambient": { "mode": "gradient", "sky": [0.085, 0.112, 0.185], "equator": [0.062, 0.08, 0.128], "ground": [0.036, 0.04, 0.052], "intensity": 1.0 },
         "fog": { "color": [0.012, 0.018, 0.035], "density": 0.004 },
         "sky": { "mode": "gradient", "zenith_color": [0.006, 0.011, 0.028], "horizon_color": [0.03, 0.042, 0.075], "ground_color": [0.012, 0.013, 0.018], "exponent": 1.2, "intensity": 1.0 },
         "post": {
@@ -64,10 +64,12 @@
     }
   ],
   "tour": [
-    { "view": { "name": "校舍南側", "from": { "eye": [34, 5.5, 27], "target": [10, 3.6, 0] }, "to": { "eye": [24, 3.2, 21], "target": [10, 3.9, 0] }, "seconds": 9, "fov": 42 } },
+    { "view": { "name": "校舍南側", "from": { "eye": [62, 5.5, 33], "target": [26, 5.2, 0] }, "to": { "eye": [48, 3.2, 27], "target": [20, 5.8, 0] }, "seconds": 9, "fov": 46 } },
     { "view": { "name": "1樓走廊", "from": { "eye": [21.3, 1.55, -8.9], "target": [8, 1.45, -8.7] }, "to": { "eye": [13.5, 1.5, -8.9], "target": [0, 1.4, -8.7] }, "seconds": 9, "fov": 52 } },
     { "room": "A-1F/1-1" },
     { "room": "A-1F/stair" },
-    { "room": "A-2F/2-1", "shot": 1 }
+    { "room": "A-2F/2-1", "shot": 1 },
+    { "room": "A-3F/council" },
+    { "view": { "name": "屋頂", "from": { "eye": [46, 13.4, -2.2], "target": [20, 11.6, -7] }, "to": { "eye": [38, 12.6, -2.6], "target": [12, 11.9, -6.5] }, "seconds": 9, "fov": 52 } }
   ]
 }

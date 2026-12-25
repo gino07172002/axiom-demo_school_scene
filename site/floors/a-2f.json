@@ -4,6 +4,13 @@
   "bays": [
     { "id": "stair", "room": "stair" },
     { "id": "2-1", "room": "classroom" },
-    { "id": "2-2", "room": "classroom" }
-  ]
+    { "id": "2-2", "room": "classroom" },
+    { "id": "wc-men", "room": "wc-men" },
+    { "id": "wc-women", "room": "wc-women" },
+    { "id": "2-3", "room": "classroom" },
+    { "id": "2-4", "room": "classroom" },
+    { "id": "store", "room": "store" },
+    { "id": "stair-east", "room": "stair" }
+  ],
+  "corridor": { "4": "basin", "8": "hydrant" }
 }

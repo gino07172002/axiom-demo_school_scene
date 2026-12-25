@@ -13,7 +13,8 @@
     { "mesh": "stair.floor", "on": "bottom" },
     { "mesh": "stair.slab", "on": "not_bottom" },
     { "mesh": "stair.flight", "on": "not_top" },
-    { "mesh": "stair.guard", "on": "top" }
+    { "mesh": "stair.guard", "on": "top" },
+    { "mesh": "stair.number.{level}", "on": "not_top", "small": true }
   ],
   "lamps": {
     "fixture": "stair.lamps",

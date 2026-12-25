@@ -39,12 +39,15 @@ pub struct Building {
     pub roof: Option<Roof>,
 }
 
-/// The roof as a storey: its id and name.
+/// The roof as a storey.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Roof {
     pub id: String,
     pub name: String,
+    /// What stands on it, from its south-west corner.
+    #[serde(default)]
+    pub parts: Vec<Part>,
 }
 
 #[derive(Deserialize)]
@@ -96,6 +99,16 @@ pub struct Room {
     pub roof: Option<RoofExit>,
     #[serde(default, rename = "use")]
     pub uses: Vec<UsePart>,
+}
+
+fn four() -> f32 {
+    4.0
+}
+
+impl Part {
+    pub fn mesh_at(&self, level: usize) -> String {
+        self.mesh.replace("{level}", &(level + 1).to_string())
+    }
 }
 
 impl Room {
@@ -156,6 +169,7 @@ impl On {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Part {
+    /// {level} stands for the number of the storey, 1 for the ground floor.
     pub mesh: String,
     #[serde(default)]
     pub at: [f32; 3],
@@ -165,8 +179,11 @@ pub struct Part {
     pub on: On,
     /// Size of a collider from the part's origin, for a mesh that has none of its own.
     pub solid: Option<[f32; 3]>,
-    /// A simpler module for whoever is far from the room.
+    /// A simpler module for whoever is far from the room, or on a roof from the part itself.
     pub far: Option<String>,
+    /// How many metres that is.
+    #[serde(default = "four")]
+    pub reach: f32,
     /// It casts no shadow.
     #[serde(default)]
     pub small: bool,
@@ -178,25 +195,20 @@ pub struct Lamps {
     pub fixture: String,
     /// "corridor": switched with the storey's corridor. Absent: the room's own switch.
     pub group: Option<String>,
+    /// In a corridor its size is that of the lamps in a bay; one light reaches from the first bay's
+    /// to the last bay's.
     pub light: Light,
-    /// Corridors: one light for this many bays.
-    #[serde(default = "one")]
-    pub every: usize,
 }
 
 /// The windows of a room as one source of light, which shines north; in a corridor south, and its
-/// `size` is that of a bay.
-#[derive(Deserialize)]
+/// `size` is that of a bay. Rooms next to each other with the same windows share one.
+#[derive(Deserialize, Clone, Copy)]
 #[serde(deny_unknown_fields)]
 pub struct Window {
     pub at: [f32; 3],
     pub size: [f32; 2],
     /// How far the light reaches.
     pub range: f32,
-}
-
-fn one() -> usize {
-    1
 }
 
 #[derive(Deserialize)]

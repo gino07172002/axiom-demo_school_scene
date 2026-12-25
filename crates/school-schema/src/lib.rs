@@ -13,6 +13,8 @@ pub const SYSTEM: &str = "school.play";
 pub const CAMERA: &str = "camera";
 pub const SUN: &str = "sun";
 pub const STEPS: &str = "player.steps";
+/// The one reflection probe of the world: enabled while the plugin has probes baked.
+pub const PROBE: &str = "probe";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +29,7 @@ pub struct Site {
     pub lamps: Vec<LampGroup>,
     pub daylights: Vec<Daylight>,
     pub distant: Vec<Distant>,
+    pub probes: Vec<Probe>,
     pub times: Vec<TimeOfDay>,
     pub tour: Vec<Shot>,
     /// How many lamp lights may shine at once (the engine has no light culling by room,
@@ -74,10 +77,11 @@ impl Area {
     pub fn holds(&self, p: [f32; 3]) -> bool {
         (0..3).all(|i| p[i] >= self.min[i] && p[i] <= self.max[i])
     }
-    /// How far a point is from it, 0 inside.
-    pub fn distance(&self, p: [f32; 3]) -> f32 {
-        (0..3).map(|i| (p[i] - p[i].clamp(self.min[i], self.max[i])).powi(2)).sum::<f32>().sqrt()
-    }
+}
+
+/// How far a point is from a box, 0 inside.
+pub fn distance(p: [f32; 3], min: [f32; 3], max: [f32; 3]) -> f32 {
+    (0..3).map(|i| (p[i] - p[i].clamp(min[i], max[i])).powi(2)).sum::<f32>().sqrt()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -96,29 +100,70 @@ pub struct Collider {
 pub struct LampGroup {
     pub id: String,
     pub floor: String,
-    /// Entities with `render.light`, and where they are.
-    pub lights: Vec<(String, [f32; 3])>,
+    pub lights: Vec<Lamp>,
     /// Entities shown while the lamps are on.
     pub lit: Vec<String>,
 }
 
-/// The light of the sky that comes in through the windows of an area.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lamp {
+    /// Entity with `render.light`.
+    pub id: String,
+    /// The box around what shines.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+/// The light of the sky that comes in through the windows of rooms next to each other.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Daylight {
     /// Entity with `render.light`.
     pub light: String,
-    pub area: String,
+    pub floor: String,
+    /// The box around the rooms.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
 }
 
-/// Something with a simpler stand-in for whoever is far from its area (GAP: E-05).
+/// The light between the walls of a room, as a picture taken inside it. The engine keeps eight of
+/// them and does not ask which are near (docs/ENGINE-GAPS.md E-11), so the plugin chooses.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Probe {
+    pub id: String,
+    pub floor: String,
+    pub kind: ProbeKind,
+    /// Where the picture is taken.
+    pub at: [f32; 3],
+    /// What it lights.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    /// The lamp groups that shine in it.
+    pub lamps: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbeKind {
+    Corridor,
+    Room,
+    /// For all rooms of a storey that have none of their own just then.
+    Storey,
+}
+
+/// Something with a simpler stand-in for whoever is far from it (GAP: E-05).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Distant {
-    pub area: String,
     /// Entities, of which one is shown.
     pub near: String,
     pub far: String,
+    /// Metres from this box at which the other one is shown.
+    pub reach: f32,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
 }
 
 /// How bright and of what colour the sky shines in.
@@ -186,6 +231,11 @@ impl Site {
                 "tour shot {} is shorter than a second",
                 s.name
             );
+        }
+        for p in &self.probes {
+            for group in &p.lamps {
+                ensure!(self.lamps.iter().any(|g| g.id == *group), "the probe {} has unknown lamps {group}", p.id);
+            }
         }
         for c in &self.colliders {
             ensure!(

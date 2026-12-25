@@ -50,8 +50,10 @@ function Mark {
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $views = @(
     @{ name = 'classroom'; pose = @{ at = @(12.7, 0, -6.7); yaw = 243; pitch = -4 } },
-    @{ name = 'corridor'; pose = @{ at = @(21.2, 0, -8.9); yaw = 270; pitch = 0 } },
-    @{ name = 'yard'; pose = @{ at = @(-5, 0, -25); yaw = 135; pitch = 2 } }
+    @{ name = 'corridor'; pose = @{ at = @(44, 0, -8.9); yaw = 270; pitch = 0 } },
+    @{ name = 'toilet'; pose = @{ at = @(29.2, 0, -5.4); yaw = 176; pitch = -4 } },
+    @{ name = 'front'; pose = @{ at = @(60, 0, 32); yaw = 315; pitch = 6 } },
+    @{ name = 'roof'; pose = @{ at = @(8, 10.86, -8.9); yaw = 90; pitch = 0 } }
 )
 $meter = $null
 try {

@@ -17,67 +17,23 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import surfaces  # noqa: E402
+from parts import (  # noqa: E402
+    BACK, BAY, CEILING, CORRIDOR_CEILING, DEPTH, END, INTO_FACADE, MODULES, OPENING, STOREY, WALL, letters, module, outer_wall, plate, window,
+)
 from shapes import Module, lettering  # noqa: E402
-
-BAY = 4.5
-STOREY = 3.6
-DEPTH = 7.5  # classroom side
-BACK = 10.0  # inner face of the corridor's outer wall
-# The engine takes the sun's shadow off whatever is within 0.34 m behind its cause, so a low sun
-# shines through the foot of thin walls. GAP: E-24
-WALL = 0.18
-END = 0.28  # the walls at both ends of the building, which the evening sun meets squarely
-CEILING = 3.0
-CORRIDOR_CEILING = 2.7
-OPENING = 2.05  # height of door openings
-INTO_FACADE = -0.1  # cross walls end inside the facade, or the sun shines through the corner
+import office  # noqa: E402,F401
+import roof  # noqa: E402,F401
+import wc  # noqa: E402,F401
 
 # Where the eyes of anybody are who sees the inside of a classroom, also from the corridor and
 # through the windows: nobody sees the underside of a desk or the top of a lamp.
 EYES = ((0.08, -0.1, 0.85), (8.92, 10.0, 2.6))
 
-MODULES = {}
 # Name of a module: texels of its picture of how open each place is, and what stands beside it.
 OCCLUSION = {
     "classroom.shell": (512, [("facade.window", 0.0), ("facade.window", BAY)]),
     "classroom.fit": (1024, [("classroom.shell", 0.0), ("facade.window", 0.0), ("facade.window", BAY)]),
 }
-
-
-def module(name):
-    def register(build):
-        MODULES[name] = build
-        return build
-
-    return register
-
-
-def window(m, x0, x1, z0, z1, y, panes, transom=None, glass="glass", frame="alu", depth=0.07):
-    """Sliding sashes: an outer frame, a stile between panes, one pane of glass."""
-    t = 0.045
-    a, b = y - depth / 2, y + depth / 2
-    m.box(x0, a, z0, x1, b, z0 + t, frame)
-    m.box(x0, a, z1 - t, x1, b, z1, frame)
-    m.box(x0, a, z0 + t, x0 + t, b, z1 - t, frame, "top bottom", turn=True)
-    m.box(x1 - t, a, z0 + t, x1, b, z1 - t, frame, "top bottom", turn=True)
-    if transom:
-        m.box(x0 + t, a, transom - t / 2, x1 - t, b, transom + t / 2, frame, "east west")
-    for i in range(1, panes):
-        x = x0 + (x1 - x0) * i / panes
-        m.box(x - t / 2, a + 0.01, z0 + t, x + t / 2, b - 0.01, z1 - t, frame, "top bottom", turn=True)
-    m._face(glass, [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], [(0, 0), (1, 0), (1, 1), (0, 1)])
-    m._face(glass, [(x1, y, z0), (x0, y, z0), (x0, y, z1), (x1, y, z1)], [(0, 0), (1, 0), (1, 1), (0, 1)])
-
-
-def outer_wall(m, x0, x1, z0, z1, outside, inside, inner="plaster", skip=""):
-    """Painted concrete outside and plaster inside. `outside`/`inside` are the y of the faces."""
-    skin = 0.02 if inside > outside else -0.02
-    lo, hi = sorted((outside, inside - skin))
-    m.box(x0, lo, z0, x1, hi, z1, "concrete", skip)
-    lo, hi = sorted((inside - skin, inside))
-    m.box(x0, lo, z0, x1, hi, z1, inner, skip)
-    lo, hi = sorted((outside, inside))
-    m.solid(x0, lo, z0, x1, hi, z1)
 
 
 # --- facades ------------------------------------------------------------------------------------
@@ -96,11 +52,15 @@ def facade_window():
     outer_wall(m, 0, BAY, 2.6, STOREY, -WALL, 0, skip="top")
     for x0, x1 in ((0, 0.12), (BAY - 0.12, BAY)):
         outer_wall(m, x0, x1, 0.85, 2.6, -WALL, 0, skip="top bottom")
-    window(m, 0.12, BAY - 0.12, 0.85, 2.6, -0.09, 4, 2.12)
+    window(m, 0.12, BAY - 0.12, 0.85, 2.6, -0.09, 4, 2.12, outside="south")
     m.solid(0.12, -0.12, 0.85, BAY - 0.12, -0.06, 2.6)
     m.box(0.12, -0.06, 0.82, BAY - 0.12, 0.06, 0.86, "wood")
+    m.box(0.08, -0.24, 0.82, BAY - 0.08, -WALL, 0.85, "alu", "north")
     m.box(0, -0.62, 2.72, BAY, -WALL, 2.82, "concrete", "north")
-    m.rod((0.32, -0.204, 0), "z", STOREY, 0.045, "steel.white", 6, caps=False)
+    # What the rain left below the sill and at the edge of the eaves.
+    plate(m, "stain", 0.24, 0.0, BAY - 0.24, 0.81, ("south", -WALL - 0.004))
+    plate(m, "stain", 0.0, 2.72, BAY, 2.82, ("south", -0.624))
+    m.rod((0.32, -0.235, 0), "z", STOREY, 0.045, "steel.white", 6, caps=False)
     for z in (1.15, 1.35):
         m.tube((0.22, -0.2, z), (BAY - 0.22, -0.2, z), 0.014, "alu")
     return m
@@ -115,27 +75,31 @@ def facade_stair():
     for x0, x1 in ((0, 0.75), (BAY - 0.75, BAY)):
         outer_wall(m, x0, x1, 2.35, 3.35, -WALL, 0, skip="top bottom")
     outer_wall(m, 0, BAY, 3.35, STOREY, -WALL, 0, skip="top")
-    window(m, 0.75, BAY - 0.75, 2.35, 3.35, -0.09, 3)
+    window(m, 0.75, BAY - 0.75, 2.35, 3.35, -0.09, 3, outside="south")
     m.solid(0.75, -0.12, 2.35, BAY - 0.75, -0.06, 3.35)
     m.box(0, -0.62, 3.42, BAY, -WALL, 3.52, "concrete", "north")
+    m.box(0.7, -0.24, 2.32, BAY - 0.7, -WALL, 2.35, "alu", "north")
+    plate(m, "stain", 0.5, 0.3, BAY - 0.5, 2.31, ("south", -WALL - 0.004))
     return m
 
 
 @module("base.bay")
 def base_bay():
-    """The footing below a bay of the ground floor, down into the ground."""
+    """The footing below a bay of the ground floor, down into the ground. It is flush with the wall:
+    on a ledge the lamps indoors would draw a line of light. GAP: E-02"""
     m = Module("base.bay")
-    for a, b in ((-WALL - 0.03, 0), (BACK, BACK + WALL + 0.03)):
+    for a, b in ((-WALL, 0), (BACK, BACK + WALL)):
         m.box(0, a, -0.5, BAY, b, -0.001, "cement", "bottom east west", solid=True)
     for x in (0.0, BAY - 0.22):
-        m.box(x, -0.44, -0.5, x + 0.22, -WALL, -0.001, "cement", "bottom north")
+        m.box(x, -0.42, -0.5, x + 0.22, -WALL, -0.001, "cement", "bottom north")
+    pilaster(m, -0.5, -0.001)
     return m
 
 
 def base_end(name, side):
     m = Module(name)
-    lo, hi = sorted((0, side * (END + 0.03)))
-    m.box(lo, -WALL - 0.03, -0.5, hi, BACK + WALL + 0.03, -0.001, "cement", "bottom", solid=True)
+    lo, hi = sorted((0, side * END))
+    m.box(lo, -WALL, -0.5, hi, BACK + WALL, -0.001, "cement", "bottom", solid=True)
     return m
 
 
@@ -151,18 +115,102 @@ def corridor_shell(m):
         m.box(0, y, 0, BAY, y + 0.04, 0.002, "wainscot", "bottom")
 
 
-@module("corridor.window")
-def corridor_window():
-    m = Module("corridor.window")
+def north_windows(name, end=BAY - 0.3):
+    """A bay of corridor whose windows reach from 0.3 m to `end`."""
+    m = Module(name)
     corridor_shell(m)
     out, inn = BACK + WALL, BACK
     outer_wall(m, 0, BAY, 0, 1.0, out, inn, "wainscot", "bottom")
     outer_wall(m, 0, BAY, 2.35, STOREY, out, inn, skip="top")
-    for x0, x1 in ((0, 0.3), (BAY - 0.3, BAY)):
+    for x0, x1 in ((0, 0.3), (end, BAY)):
         outer_wall(m, x0, x1, 1.0, 2.35, out, inn, skip="top bottom")
-    window(m, 0.3, BAY - 0.3, 1.0, 2.35, BACK + 0.09, 4)
-    m.solid(0.3, BACK + 0.06, 1.0, BAY - 0.3, BACK + 0.12, 2.35)
-    m.box(0.3, BACK - 0.05, 0.97, BAY - 0.3, BACK + 0.06, 1.01, "wood")
+    window(m, 0.3, end, 1.0, 2.35, BACK + 0.09, round((end - 0.3) / 0.975), outside="north")
+    m.solid(0.3, BACK + 0.06, 1.0, end, BACK + 0.12, 2.35)
+    m.box(0.3, BACK - 0.05, 0.97, end, BACK + 0.06, 1.01, "wood")
+    m.box(0.26, out, 0.97, end + 0.04, out + 0.06, 1.0, "alu", "south")
+    plate(m, "stain", 0.3, 0.0, end, 0.96, ("north", out + 0.004))
+    m.box(0, out, 2.72, BAY, out + 0.4, 2.82, "concrete", "south")
+    pilaster(m, 0, STOREY)
+    return m
+
+
+def pilaster(m, z0, z1):
+    """Between two bays on the north side."""
+    m.box(0, BACK + WALL, z0, 0.22, BACK + WALL + 0.14, z1, "concrete" if z1 > 0 else "cement", "south")
+
+
+def down_pipe(m, x):
+    y = BACK + WALL + 0.055
+    m.rod((x, y, 0), "z", STOREY, 0.045, "steel.white", 6, caps=False)
+    for z in (0.6, 2.4):
+        m.box(x - 0.06, BACK + WALL, z, x + 0.06, y + 0.05, z + 0.03, "steel", "south")
+
+
+module("corridor.window")(lambda: north_windows("corridor.window"))
+
+
+@module("corridor.basin")
+def corridor_basin():
+    """A trough of terrazzo below the windows, where everybody washes their hands."""
+    m = north_windows("corridor.basin")
+    x0, x1, y0, y1, top = 0.4, 4.1, BACK - 0.48, BACK, 0.8
+    m.box(x0 + 0.06, y0 + 0.08, 0, x1 - 0.06, y1, 0.1, "cement", "north bottom")
+    m.box(x0, y0, 0.1, x1, y0 + 0.06, top, "terrazzo")
+    for a in (x0, x1 - 0.06):
+        m.box(a, y0 + 0.06, 0.1, a + 0.06, y1, top, "terrazzo", "south north")
+    m.box(x0 + 0.06, y0 + 0.06, 0.52, x1 - 0.06, y1, 0.56, "terrazzo", "south north east west")
+    m.box(x0, y1 - 0.02, top, x1, y1, 0.965, "tile.wall", "north bottom")
+    m.box(x0 + 0.06, y1 - 0.02, 0.56, x1 - 0.06, y1, top, "tile.wall", "north bottom top east west")
+    m.tube((x0 + 0.05, y1 - 0.05, 0.9), (x1 - 0.05, y1 - 0.05, 0.9), 0.013, "alu")
+    for i in range(6):
+        x = x0 + 0.37 + 0.6 * i
+        m.rod((x, y1 - 0.2, 0.9), "y", 0.15, 0.013, "alu", 8)
+        m.rod((x, y1 - 0.19, 0.82), "z", 0.08, 0.012, "alu", 8)
+        m.box(x - 0.03, y1 - 0.115, 0.912, x + 0.03, y1 - 0.1, 0.926, "alu")
+        if i % 2:
+            # Soap in a net.
+            m.tube((x + 0.05, y1 - 0.1, 0.9), (x + 0.05, y1 - 0.1, 0.8), 0.003, "red", sides=3)
+            m.ball((x + 0.05, y1 - 0.1, 0.77), 0.032, "lemon", 8, 5, 1.25)
+    down_pipe(m, BAY - 0.15)
+    for x in (1.3, 3.1):
+        m.rod((x, y0 + 0.24, 0.56), "z", 0.004, 0.035, "steel", 10)
+    m.solid(x0, y0, 0, x1, y1, 0.9)
+    return m
+
+
+@module("corridor.hydrant")
+def corridor_hydrant():
+    """A fire hydrant in its cabinet and an extinguisher beside fewer windows."""
+    m = north_windows("corridor.hydrant", 2.7)
+    x0, x1, y, z0, z1 = 3.0, 3.75, BACK - 0.2, 0.3, 1.62
+    m.box(x0, y, z0, x1, BACK, z1, "steel.white", "north", solid=True)
+    m.box(x0 + 0.03, y - 0.008, z0 + 0.03, x1 - 0.03, y, 1.18, "steel.white", "north")
+    m.box(x1 - 0.13, y - 0.02, 0.72, x1 - 0.07, y - 0.008, 0.86, "steel", "north")
+    face = letters("消火栓", 0.6, 0.17, 0.15, (0.72, 0.06, 0.05), (0.89, 0.89, 0.86))
+    plate(m, face, x0 + 0.075, 0.92, x1 - 0.075, 1.09, ("south", y - 0.0105))
+    m.box(x0 + 0.03, y - 0.006, 1.23, x1 - 0.03, y, z1 - 0.03, "red", "north")
+    m.ball((x0 + 0.2, y - 0.01, 1.42), 0.062, "red", 12, 6)
+    m.rod((x1 - 0.2, y - 0.02, 1.42), "y", 0.015, 0.045, "ceramic", 12)
+    m.rod((x1 - 0.2, y - 0.026, 1.42), "y", 0.008, 0.018, "red", 10)
+    down_pipe(m, 4.2)
+    # vents of the wall behind the cabinet
+    for x in (3.15, 3.6):
+        m.rod((x, BACK + WALL, 2.5), "y", 0.07, 0.09, "steel.white", 12)
+        m.box(x - 0.1, BACK + WALL + 0.07, 2.5, x + 0.1, BACK + WALL + 0.09, 2.61, "steel.white")
+    # the extinguisher on its stand
+    x, y = 4.08, BACK - 0.15
+    m.box(x - 0.12, y - 0.11, 0, x + 0.12, y + 0.11, 0.03, "red", "bottom")
+    m.rod((x, y, 0.03), "z", 0.4, 0.08, "red", 14)
+    m.cone((x, y, 0.43), 0.09, 0.08, "red", 14)
+    m.rod((x, y, 0.49), "z", 0.05, 0.02, "steel", 8)
+    m.box(x - 0.015, y - 0.13, 0.52, x + 0.015, y + 0.03, 0.54, "steel")
+    m.tube((x + 0.03, y, 0.5), (x + 0.1, y, 0.36), 0.01, "black", sides=5)
+    m.tube((x + 0.1, y, 0.36), (x + 0.1, y, 0.12), 0.01, "black", sides=5)
+    m.box(x - 0.05, y - 0.0815, 0.16, x + 0.05, y - 0.078, 0.32, "paper", "north")
+    face = letters("消火器", 0.3, 0.1, 0.085, (0.95, 0.94, 0.9), (0.72, 0.06, 0.05))
+    m.box(x - 0.16, BACK - 0.008, 1.3, x + 0.16, BACK, 1.42, "red", "north")
+    plate(m, face, x - 0.15, 1.31, x + 0.15, 1.41, ("south", BACK - 0.0105))
+    m.solid(x - 0.12, y - 0.11, 0, x + 0.12, BACK, 0.55)
     return m
 
 
@@ -173,10 +221,16 @@ def corridor_exit():
     corridor_shell(m)
     out, inn = BACK + WALL, BACK
     x0, x1 = 1.3, 3.2
+    pilaster(m, 0, STOREY)
     outer_wall(m, 0, x0, 0, STOREY, out, inn, skip="top bottom")
     outer_wall(m, x1, BAY, 0, STOREY, out, inn, skip="top bottom")
     outer_wall(m, x0, x1, 2.6, STOREY, out, inn, skip="top")
-    window(m, x0, x1, 2.12, 2.6, BACK + 0.07, 2)
+    window(m, x0, x1, 2.12, 2.6, BACK + 0.07, 2, outside="north")
+    # a lamp and the name of the door under the canopy
+    m.slab((x0 + x1) / 2 - 0.16, out, 2.5 + 0.02, (x0 + x1) / 2 + 0.16, out + 0.12, 2.68, "steel.white", 0.03)
+    face = letters("通用口", 0.45, 0.16, 0.12)
+    m.box(x0 - 0.62, out, 1.5, x0 - 0.17, out + 0.012, 1.66, "steel.white", "south")
+    plate(m, face, x0 - 0.62, 1.5, x0 - 0.17, 1.66, ("north", out + 0.0145))
     m.solid(x0, BACK + 0.04, 2.12, x1, BACK + 0.1, 2.6)
     for x in (x0, x1 - 0.05):
         m.box(x, BACK + 0.02, 0.008, x + 0.05, BACK + 0.12, 2.12, "alu", "top bottom")
@@ -184,6 +238,9 @@ def corridor_exit():
     m.box(x0 - 0.5, out, -0.2, x1 + 0.5, out + 1.5, 0, "cement", "south", solid=True)
     m.ramp(x0 - 0.5, x1 + 0.5, (out + 2.1, -0.16), (out + 1.5, 0.0))
     m.box(x0 - 0.4, out, 2.72, x1 + 0.4, out + 1.7, 2.86, "concrete", "south")
+    # its flashing
+    for a, b, c, d in ((x0 - 0.42, out, x0 - 0.4, out + 1.72), (x1 + 0.4, out, x1 + 0.42, out + 1.72), (x0 - 0.4, out + 1.7, x1 + 0.4, out + 1.72)):
+        m.box(a, b, 2.76, c, d, 2.885, "steel.white", "south")
     m.box(x0 + 0.1, BACK - 1.0, 0.002, x1 - 0.1, BACK - 0.1, 0.012, "rubber", "bottom")
     return m
 
@@ -245,23 +302,25 @@ MODULES["roof.west"] = lambda: roof_end("roof.west", -1)
 MODULES["roof.east"] = lambda: roof_end("roof.east", 1)
 
 
-def parapet(m, y, a, b):
-    """The edge of a roof bay with its railing; `a` and `b` are the y of its faces."""
+def parapet(m, a, b):
+    """The edge of a roof bay; `a` and `b` are the y of its faces."""
     m.box(0, a, -0.12, BAY, b, 0.55, "concrete", "east west", solid=True)
     m.box(0, a - 0.03, 0.55, BAY, b + 0.03, 0.6, "alu", "east west bottom")
-    for x in (0.4, BAY - 0.4):
-        m.box(x - 0.02, y - 0.02, 0.6, x + 0.02, y + 0.02, 1.3, "alu", "bottom")
-    for z in (0.85, 1.28):
-        m.tube((0, y, z), (BAY, y, z), 0.02, "alu")
+    side, y = ("south", a - 0.004) if a < 0 else ("north", b + 0.004)
+    plate(m, "stain", 0.0, -0.11, BAY, 0.54, (side, y))
 
 
 @module("roof.bay")
 def roof_bay():
     m = Module("roof.bay")
     y0, y1 = -WALL, BACK + WALL
-    m.box(0, y0 + 0.02, -0.2, BAY, y1 - 0.02, 0.06, "cement", "east west bottom", solid=True)
-    parapet(m, y0, y0 - 0.1, y0 + 0.08)
-    parapet(m, y1, y1 - 0.08, y1 + 0.1)
+    m.box(0, y0 + 0.02, -0.2, BAY, y1 - 0.02, 0.06, "roof.coat", "east west bottom", solid=True)
+    # the seam of the coating, the gutter along both edges
+    m.box(-0.02, y0 + 0.3, 0.06, 0.02, y1 - 0.3, 0.066, "cement", "bottom")
+    for a in (y0 + 0.08, y1 - 0.28):
+        m.box(0, a, 0.06, BAY, a + 0.2, 0.063, "cement", "bottom east west")
+    parapet(m, y0 - 0.1, y0 + 0.08)
+    parapet(m, y1 - 0.08, y1 + 0.1)
     return m
 
 
@@ -284,9 +343,10 @@ def roof_house():
     m.box(a, inn, 0, b, out + 0.02, 0.08, "terrazzo", "bottom", solid=True)
     m.box(-0.2, y0 - 0.32, top, BAY + 0.2, out + 0.6, top + 0.16, "concrete", solid=True)
     m.box(0, DEPTH + 0.08, -0.2, BAY, out, 0, "cement", "south north east west top bottom", solid=True)
-    m.box(0, out, -0.2, BAY, BACK + WALL - 0.02, 0.06, "cement", "east west bottom south", solid=True)
+    m.box(0, out, -0.2, BAY, BACK + WALL - 0.02, 0.06, "roof.coat", "east west bottom south", solid=True)
     y1 = BACK + WALL
-    parapet(m, y1, y1 - 0.08, y1 + 0.1)
+    parapet(m, y1 - 0.08, y1 + 0.1)
+    plate(m, "stain", 0.0, 0.7, BAY, top, ("south", y0 - 0.004))
     return m
 
 
@@ -722,10 +782,12 @@ def battens(name, places, axis, z, lit):
 CLASSROOM_LAMPS = [(x, y) for x in (1.9, 4.5, 7.1) for y in (1.7, 4.0, 6.2)]
 CORRIDOR_LAMPS = [(BAY / 2, (DEPTH + BACK) / 2)]
 STAIR_LAMPS = [(BAY / 2, 6.3)]
+SMALL_LAMPS = [(BAY / 2, 1.9), (BAY / 2, 4.9)]
 for _name, _places, _axis, _z in (
     ("classroom.lamps", CLASSROOM_LAMPS, "x", CEILING),
     ("corridor.lamps", CORRIDOR_LAMPS, "x", CORRIDOR_CEILING),
     ("stair.lamps", STAIR_LAMPS, "x", CORRIDOR_CEILING),
+    ("small.lamps", SMALL_LAMPS, "y", CEILING),
 ):
     MODULES[_name] = lambda n=_name, p=_places, a=_axis, z=_z: battens(n, p, a, z, False)
     MODULES[_name + ".lit"] = lambda n=_name + ".lit", p=_places, a=_axis, z=_z: battens(n, p, a, z, True)
@@ -806,6 +868,11 @@ def stair_walls(m):
 def stair_shell():
     m = Module("stair.shell")
     stair_walls(m)
+    # Where to run to, who cleans, what the library has.
+    m.print("escape", (0.0835, 6.25, 1.36), 0.3, "east")
+    m.print("cleaning", (BAY - 0.0835, 6.65, 1.3), 0.42, "west", tilt=0.6)
+    m.print("library", (BAY - 0.0835, 6.05, 1.34), 0.34, "west", tilt=-0.8)
+    m.print("club", (BAY - 0.0835, 5.6, 1.36), 0.34, "west", tilt=0.5)
     return m
 
 
@@ -814,6 +881,10 @@ def stair_floor():
     """The lowest storey: floor everywhere, also below the flights."""
     m = Module("stair.floor")
     m.box(0, 0, -0.2, BAY, DEPTH + 0.08, 0, "floor.vinyl", "north south", solid=True)
+    # the dado below the landing, where no flight comes up
+    m.box(BAY - 0.086, 0.006, 0, BAY - 0.08, FOOT, 1.1, "wainscot", "bottom east south")
+    m.box(0.08, 0.006, 0, 0.086, LANDING, 1.1, "wainscot", "bottom west south")
+    m.box(0.08, 0, 0, BAY - 0.08, 0.006, 1.1, "wainscot", "bottom south east west")
     return m
 
 
@@ -821,7 +892,7 @@ def stair_floor():
 def stair_slab():
     m = Module("stair.slab")
     m.box(0, FOOT, -0.2, BAY, DEPTH + 0.08, 0, "floor.vinyl", "north east", solid=True)
-    m.box(LANES[1][0], FOOT - 0.002, -0.004, LANES[1][1], FOOT + 0.06, 0.003, "rubber", "bottom")
+    m.box(LANES[1][0], FOOT - 0.002, -0.004, LANES[1][1], FOOT + 0.06, 0.003, "grip", "bottom")
     return m
 
 
@@ -834,7 +905,8 @@ def rail(m, x, points):
         n = max(1, round(math.hypot(yb - ya, zb - za) / 0.62))
         for i in range(n + 1):
             y, z = ya + (yb - ya) * i / n, za + (zb - za) * i / n
-            m.box(x - 0.014, y - 0.014, z, x + 0.014, y + 0.014, z + 0.86, "steel.white", "bottom top")
+            r = 0.024 if i in (0, n) else 0.015
+            m.box(x - r, y - r, z, x + r, y + r, z + 0.86, "steel.white", "bottom top")
 
 
 @module("stair.flight")
@@ -858,23 +930,32 @@ def stair_flight():
         for i in range(n):
             y, z = start + sign * TREAD * i, base + RISE * (i + 1)
             lo, hi = sorted((y - sign * 0.004, y + sign * 0.045))
-            m.box(x0 + 0.03, lo, z - 0.02, x1 - 0.03, hi, z + 0.004, "rubber", "bottom")
+            m.box(x0 + 0.03, lo, z - 0.02, x1 - 0.03, hi, z + 0.004, "grip", "bottom")
+        # painted from below
+        low, high = ((start, base - 0.2) if base > 0 else (start + sign * 0.28, base)), (end, base + HALF - RISE - waist)
+        soffit = [low, (low[0], low[1] - 0.006), (high[0], high[1] - 0.006), high]
+        m.prism(soffit if sign > 0 else soffit[::-1], x0, x1, "plaster")
         m.ramp(x0, x1, (start - sign * TREAD, base), (end, base + HALF))
 
     flight(*LANES[0], 0.0, -1, FOOT)
     flight(*LANES[1], HALF, 1, LANDING)
     m.box(0.08, 0, HALF - 0.2, BAY - 0.08, LANDING, HALF, "terrazzo", "east west south", solid=True)
+    m.box(0.08, 0, HALF - 0.206, BAY - 0.08, LANDING, HALF - 0.2, "plaster", "top east west south")
     m.box(LANES[0][1], LANDING - 0.0, HALF - 0.2, LANES[1][0], LANDING + 0.04, HALF, "terrazzo", "south")
     mid = (LANES[0][1] + LANES[1][0]) / 2
     rail(m, LANES[0][1] + 0.03, [(FOOT - 0.02, RISE), (LANDING - 0.05, HALF)])
     rail(m, LANES[1][0] - 0.03, [(LANDING - 0.05, HALF), (FOOT - 0.02, STOREY - RISE)])
     # the dado follows the flights
     dado = 1.1
-    west = [(0, HALF), (LANDING, HALF), (FOOT, 0.02), (FOOT, dado), (LANDING, HALF + dado), (0, HALF + dado)]
-    east = [(0, HALF), (LANDING, HALF), (FOOT, STOREY), (FOOT, STOREY + dado), (LANDING, HALF + dado), (0, HALF + dado)]
+    # down to the inner corners of the steps
+    low = RISE + 0.03
+    west = [(0, HALF), (LANDING, HALF), (LANDING, HALF - low), (FOOT - 0.05, 0), (FOOT, 0), (FOOT, dado), (LANDING, HALF + dado), (0, HALF + dado)]
+    east = [(0, HALF), (LANDING, HALF), (FOOT, STOREY - low), (FOOT, STOREY), (FOOT, STOREY + dado), (LANDING, HALF + dado), (0, HALF + dado)]
     m.prism(west, 0.08, 0.086, "wainscot")
     m.prism(east, BAY - 0.086, BAY - 0.08, "wainscot")
     m.box(0.086, 0, HALF, BAY - 0.086, 0.006, HALF + dado - 0.56, "wainscot", "bottom south")
+    for x0, x1 in ((0.086, 0.74), (BAY - 0.74, BAY - 0.086)):
+        m.box(x0, 0, HALF + dado - 0.56, x1, 0.006, HALF + dado, "wainscot", "bottom south")
     m.box(LANES[0][1] + 0.002, LANDING - 0.08, HALF + 0.852, LANES[1][0] - 0.002, LANDING - 0.024, HALF + 0.908, "wood")
     # The well is narrow: one sloped barrier for both flights is enough for walking.
     m.ramp(mid - 0.06, mid + 0.06, (FOOT, 0.95), (LANDING, HALF + 0.95), 1.0)
@@ -899,6 +980,20 @@ def stair_guard():
     return m
 
 
+def stair_number(level):
+    """Which storey this is, on the wall one sees coming up."""
+    m = Module(f"stair.number.{level}")
+    face = letters(f"{level}F", 0.42, 0.3, 0.24, (0.93, 0.93, 0.9), (0.16, 0.34, 0.27))
+    x, y, z = 0.0865, 5.75, 1.45
+    m.box(0.08, y - 0.21, z, x, y + 0.21, z + 0.3, "steel.white", "west")
+    m._face(face, [(x + 0.0025, y - 0.21, z), (x + 0.0025, y + 0.21, z), (x + 0.0025, y + 0.21, z + 0.3), (x + 0.0025, y - 0.21, z + 0.3)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+    return m
+
+
+for _level in range(1, 7):
+    MODULES[f"stair.number.{_level}"] = lambda n=_level: stair_number(n)
+
+
 # --- site ---------------------------------------------------------------------------------------
 
 
@@ -908,12 +1003,16 @@ def site_ground():
     z = -0.16
     x0, y0, x1, y1 = -90, -110, 110, 60
     m.box(x0, y0, z - 0.4, x1, y1, z, "ground.sand", "bottom", solid=True)
-    m.box(-6, -4.2, z, 30, 14.5, z + 0.012, "asphalt", "bottom")
+    m.box(-6, -4.2, z, 65, 14.5, z + 0.012, "asphalt", "bottom")
     for y in (-4.32, 14.5):
-        m.box(-6, y, z, 30, y + 0.12, z + 0.05, "cement", "bottom")
+        m.box(-6, y, z, 65, y + 0.12, z + 0.05, "cement", "bottom")
+    # the gutter below the eaves, with its gratings
+    m.box(-0.5, -1.05, z + 0.012, 59, -0.75, z + 0.03, "cement", "bottom")
+    for i in range(14):
+        m.box(1.5 + 4.5 * i - 0.25 if i < 13 else 58.2, -1.02, z + 0.03, 1.5 + 4.5 * i + 0.25 if i < 13 else 58.7, -0.78, z + 0.034, "steel", "bottom")
     # the lanes of the sports field
     for i in range(3):
-        m.box(-30, -30 - 1.25 * i, z, 60, -29.95 - 1.25 * i, z + 0.006, "paper", "bottom")
+        m.box(-30, -30 - 1.25 * i, z, 75, -29.95 - 1.25 * i, z + 0.006, "paper", "bottom")
     # concrete block wall around the plot
     for a in ((x0, y0, x1, y0 + 0.15), (x0, y1 - 0.15, x1, y1), (x0, y0 + 0.15, x0 + 0.15, y1 - 0.15), (x1 - 0.15, y0 + 0.15, x1, y1 - 0.15)):
         m.box(a[0], a[1], z, a[2], a[3], 1.5, "cement", "bottom")

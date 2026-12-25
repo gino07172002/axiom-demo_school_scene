@@ -13,6 +13,10 @@ const SHELL: usize = 3_000;
 const FURNITURE: usize = 12_000;
 const SMALL: usize = 800;
 const ALL: usize = 600_000;
+/// What the engine takes (docs/ENGINE-GAPS.md E-27, E-11).
+const MODULES: usize = 128;
+const LIGHTS: usize = 128;
+const ENTITIES: usize = 2_048;
 /// Megabytes of textures and meshes, C-4 with room for what the engine itself needs.
 const VIDEO_MEMORY: f64 = 1_100.0;
 
@@ -48,7 +52,7 @@ pub fn report(source: &Source, built: &Built, pack: &Path, problems: &mut Proble
     for (kind, room) in &source.rooms {
         let (mut shell, mut furniture, mut small) = (0, 0, 0);
         for part in &room.parts {
-            let n = kit[&part.mesh].triangles;
+            let n = kit[&part.mesh_at(0)].triangles;
             if part.mesh.ends_with(".shell") {
                 shell += n;
             } else if part.small {
@@ -98,14 +102,22 @@ pub fn report(source: &Source, built: &Built, pack: &Path, problems: &mut Proble
         let Some(area) = area.filter(|a| a.kind != "corridor" && kinds.insert(&a.kind)) else { continue };
         views.push(json!({"kind": area.kind, "id": place.id, "at": place.pose}));
     }
-    let lights: usize = built.site.lamps.iter().map(|g| g.lights.len()).sum();
+    let entities = built.world["entities"].as_array().map_or(0, Vec::len);
+    // With the sun.
+    let lights = built.site.lamps.iter().map(|g| g.lights.len()).sum::<usize>() + built.site.daylights.len() + 1;
+    for (what, n, most) in [("modules", meshes.len(), MODULES), ("lights", lights, LIGHTS), ("entities", entities, ENTITIES)] {
+        if n > most {
+            problems.add(CAMPUS, "buildings", format!("the campus needs {n} {what}, the engine takes {most}"));
+        }
+    }
     Ok(json!({
         "total": {
-            "entities": built.world["entities"].as_array().map_or(0, Vec::len),
+            "entities": entities, "modules": meshes.len(),
             "triangles": triangles, "video_mb": memory, "colliders": built.site.colliders.len(),
-            "probes": built.probes, "lights": lights, "places": built.site.places.len()
+            "probes": built.site.probes.len(), "lights": lights, "places": built.site.places.len()
         },
-        "limits": {"shell": SHELL, "furniture": FURNITURE, "small": SMALL, "triangles": ALL, "video_mb": VIDEO_MEMORY},
+        "limits": {"shell": SHELL, "furniture": FURNITURE, "small": SMALL, "triangles": ALL, "video_mb": VIDEO_MEMORY,
+            "modules": MODULES, "lights": LIGHTS, "entities": ENTITIES},
         "rooms": rooms,
         "meshes": meshes,
         "views": views,
@@ -116,8 +128,8 @@ pub fn report(source: &Source, built: &Built, pack: &Path, problems: &mut Proble
 pub fn summary(report: &Value) -> String {
     let (total, limits) = (&report["total"], &report["limits"]);
     let mut text = format!(
-        "{} entities, {} places, {} colliders, {} lights, {} probes\n{} triangles (at most {}), about {} MB of video memory (at most {})\n",
-        total["entities"], total["places"], total["colliders"], total["lights"], total["probes"],
+        "{} entities, {} modules, {} places, {} colliders, {} lights, {} probes\n{} triangles (at most {}), about {} MB of video memory (at most {})\n",
+        total["entities"], total["modules"], total["places"], total["colliders"], total["lights"], total["probes"],
         total["triangles"], limits["triangles"], total["video_mb"], limits["video_mb"],
     );
     for (kind, room) in report["rooms"].as_object().into_iter().flatten() {

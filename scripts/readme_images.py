@@ -17,6 +17,12 @@ PICTURES = {
     "classroom-evening": ("shots/evening-classroom-back", 34),
     "classroom-night": ("shots/night-classroom-back", 34),
     "corridor-morning": ("shots/morning-corridor-1f", 34),
+    "facade-noon": ("shots/noon-facade-near", 34),
+    "toilet-noon": ("shots/noon-men-near", 34),
+    "council-noon": ("shots/noon-council-board", 34),
+    "store-noon": ("shots/noon-store-window", 34),
+    "roof-evening": ("shots/evening-roof-fence", 34),
+    "stairs-noon": ("shots/noon-stairs-up", 34),
     "facade-night": ("shots/night-facade-south", 34),
     "prompt-door": ("live/prompt-door", 100),
 }

@@ -1,6 +1,7 @@
 //! The system `school.play`.
 use crate::{
     args,
+    probes::Probes,
     walk::{Input, Walker},
 };
 use anyhow::{ensure, Context, Result};
@@ -11,22 +12,20 @@ use axiom_runtime::{
 };
 use glam::{Mat4, Quat, Vec3};
 use rapier3d::prelude::ColliderHandle;
-use school_schema::{Interact, Site, Use, CAMERA, INTERACT, SITE, STEPS, SUN};
+use school_schema::{distance, Interact, Site, Use, CAMERA, INTERACT, PROBE, SITE, STEPS, SUN};
 use serde_json::{json, Value};
-use std::{any::Any, cell::Cell, cmp::Ordering, collections::{BTreeMap, HashMap}};
+use std::{any::Any, collections::{BTreeMap, HashMap}};
 
 const REACH: f32 = 2.2;
 /// Seconds of a tour shot that are spent fading in and, again, fading out.
 const FADE: f32 = 0.7;
-/// Metres from a room at which its things are replaced by simpler ones.
-const FAR: f32 = 4.0;
 /// Half the width of what the sun's shadow covers around a room.
 const ROOM_SHADOW: f32 = 13.0;
-/// The engine bakes two probes in each picture.
-const WIDE: u32 = 20;
+/// The same elsewhere. The world has a larger one, by which the engine leaves out what casts a shadow.
+const SHADOW: f32 = 26.0;
 /// How long the environment takes to change to another time of day.
 const DUSK: f32 = 2.0;
-/// While the light changes, the probes are baked this often, in seconds.
+/// While the light outside changes, the probes are baked this often, in seconds.
 const REBAKE: f32 = 0.5;
 
 #[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
@@ -106,13 +105,13 @@ pub struct Play {
     walker: Walker,
     sun_slot: usize,
     camera_slot: usize,
+    probe_slot: usize,
+    probes: Probes,
     /// The box around each entity's mesh, in the entity's space.
     bounds: HashMap<String, [Vec3; 2]>,
     held: BTreeMap<&'static str, bool>,
-    /// Seconds for which the light still changes, and the probes with it.
+    /// Seconds for which the light outside still changes, and the probes with it.
     rebake: Option<f32>,
-    /// Pictures that are still drawn with the wide shadow the probes need.
-    wide: Cell<u32>,
 }
 
 impl Play {
@@ -144,18 +143,17 @@ impl Play {
                 amount: 0.0,
             });
         }
-        let lamps = site.lamps.iter().flat_map(|g| g.lit.iter().chain(g.lights.iter().map(|l| &l.0)));
-        let windows = site.daylights.iter().map(|d| (&d.light, &d.area));
-        let distant = site.distant.iter().flat_map(|d| [(&d.near, &d.area), (&d.far, &d.area)]);
-        for id in lamps.chain(windows.clone().map(|w| w.0)).chain(distant.clone().map(|d| d.0)) {
+        let lamps = site.lamps.iter().flat_map(|g| g.lit.iter().chain(g.lights.iter().map(|l| &l.id)));
+        let windows = site.daylights.iter().map(|d| &d.light);
+        let distant = site.distant.iter().flat_map(|d| [&d.near, &d.far]);
+        for id in lamps.chain(windows).chain(distant) {
             ensure!(state.compiled.indices.contains_key(id), "{SITE} names an unknown entity {id}");
-        }
-        for (id, area) in windows.chain(distant) {
-            ensure!(site.areas.iter().any(|a| a.id == *area), "{id} belongs to an unknown area {area}");
         }
         let slot = |id: &str| state.compiled.indices.get(id).copied().with_context(|| format!("no entity {id}"));
         let sun_slot = slot(SUN)?;
         let camera_slot = slot(CAMERA)?;
+        let probe_slot = slot(PROBE)?;
+        ensure!(state.compiled.entities[probe_slot].reflection_probe.is_some(), "{PROBE} needs render.reflection_probe");
         slot(STEPS)?;
         let mut bounds = HashMap::new();
         for entity in &state.compiled.entities {
@@ -176,14 +174,16 @@ impl Play {
             walker,
             sun_slot,
             camera_slot,
+            probe_slot,
+            probes: Probes::new(),
             bounds,
             held: BTreeMap::new(),
             rebake: None,
-            wide: Cell::new(WIDE),
             site,
         };
         play.apply_time(state)?;
         play.apply_lamps(state)?;
+        set_enabled(state, PROBE, false)?;
         Ok(play)
     }
 
@@ -214,6 +214,7 @@ impl Play {
         self.apply_time(state)?;
         self.apply_environment(state, seconds)?;
         self.rebake = Some(seconds.max(0.1));
+        self.probes.renew();
         self.apply_lamps(state)
     }
 
@@ -261,51 +262,46 @@ impl Play {
     /// lights pass through walls (GAP: E-02), so indoors only those of the same storey do, and
     /// the budget goes to the nearest.
     fn apply_lamps(&mut self, state: &mut RuntimeState) -> Result<()> {
-        let mut changed = false;
         let eye = self.look().0;
-        let here = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
+        let area = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
+        let here = area.map(|a| &a.floor);
+        let shines = |floor: &String| here.map_or(true, |f| f == floor);
         let mut near: Vec<(f32, &str)> = vec![];
         for (group, on) in self.site.lamps.iter().zip(&self.lamps) {
             for id in &group.lit {
-                changed |= set_enabled(state, id, *on)?;
+                set_enabled(state, id, *on)?;
             }
-            let shines = *on && here.map_or(true, |a| a.floor == group.floor);
-            for (id, at) in &group.lights {
-                if shines {
-                    near.push((eye.distance_squared((*at).into()), id));
+            // From a corridor one sees the halls at both its ends, but little of the rooms beside it.
+            let own = if area.is_some_and(|a| a.id == group.id) { 1.0 / 3.0 } else { 1.0 };
+            for lamp in &group.lights {
+                if *on && shines(&group.floor) {
+                    near.push((own * distance(eye.to_array(), lamp.min, lamp.max), &lamp.id));
                 } else {
-                    changed |= set_enabled(state, id, false)?;
+                    set_enabled(state, &lamp.id, false)?;
                 }
             }
         }
-        near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal).then(a.1.cmp(b.1)));
         let budget = match self.quality {
             Quality::High => self.site.lamp_budget,
             Quality::Low => self.site.lamp_budget.div_ceil(2),
         };
-        for (n, (_, id)) in near.into_iter().enumerate() {
-            changed |= set_enabled(state, id, n < budget)?;
-        }
-        let distance = |id: &str| self.site.areas.iter().find(|a| a.id == *id).map_or(f32::MAX, |a| a.distance(eye.to_array()));
-        let mut near: Vec<(f32, &str, bool)> = vec![];
+        enable_nearest(state, near, budget)?;
+        let mut near: Vec<(f32, &str)> = vec![];
         for window in &self.site.daylights {
-            let floor = self.site.areas.iter().find(|a| a.id == window.area).map(|a| &a.floor);
-            let shines = self.site.times[self.time].daylight.is_some() && here.map_or(true, |a| Some(&a.floor) == floor);
-            near.push((distance(&window.area), &window.light, shines));
+            if self.site.times[self.time].daylight.is_some() && shines(&window.floor) {
+                near.push((distance(eye.to_array(), window.min, window.max), &window.light));
+            } else {
+                set_enabled(state, &window.light, false)?;
+            }
         }
-        near.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal)).then(a.1.cmp(b.1)));
-        for (n, (_, id, shines)) in near.into_iter().enumerate() {
-            changed |= set_enabled(state, id, shines && n < self.site.daylight_budget)?;
-        }
+        enable_nearest(state, near, self.site.daylight_budget)?;
         for thing in &self.site.distant {
             // A little further back than there, so that it does not flicker at the border.
             let was_far = state.disabled_entities.contains(&thing.near);
-            let far = distance(&thing.area) > if was_far { FAR - 0.5 } else { FAR };
+            let reach = if was_far { thing.reach - 0.5 } else { thing.reach };
+            let far = distance(eye.to_array(), thing.min, thing.max) > reach;
             set_enabled(state, &thing.near, !far)?;
             set_enabled(state, &thing.far, far)?;
-        }
-        if changed {
-            self.rebake = Some(self.rebake.unwrap_or(0.0).max(0.1));
         }
         Ok(())
     }
@@ -415,14 +411,19 @@ impl Play {
             let before = (*left / REBAKE).ceil();
             *left -= FIXED_DT;
             if (*left / REBAKE).ceil() < before {
-                self.wide.set(WIDE);
-                state.queue_call("render", "bake_probes", json!({}))?;
+                self.probes.renew();
             }
             if *left <= 0.0 {
                 self.rebake = None;
             }
         }
-        self.apply_lamps(state)
+        self.apply_lamps(state)?;
+        let (eye, forward, _) = self.look();
+        let baking = self.probes.step(&self.site, &self.lamps, eye, forward, FIXED_DT);
+        if let Some(t) = state.transforms[self.probe_slot].as_mut() {
+            t.position = eye.to_array();
+        }
+        set_enabled(state, PROBE, baking)
     }
 
     fn find_focus(&mut self) {
@@ -445,6 +446,7 @@ impl Play {
             "area_name": self.area().map(|a| a.name.as_str()),
             "focus": self.focus.map(|i| self.usables[i].id.as_str()),
             "shot": self.shot,
+            "bakes": self.probes.bakes(),
             "open": self.usables.iter().filter(|u| u.open).map(|u| u.id.as_str()).collect::<Vec<_>>(),
             "lamps_on": self.site.lamps.iter().zip(&self.lamps).filter(|(_, on)| **on).map(|(g, _)| g.id.as_str()).collect::<Vec<_>>(),
         })
@@ -499,14 +501,21 @@ fn nearness(eye: Vec3, model: &Mat4, [min, max]: &[Vec3; 2]) -> f32 {
     near.distance(near.clamp(*min, *max)) + 0.25 * min.distance(*max)
 }
 
-/// True if that changed anything.
-fn set_enabled(state: &mut RuntimeState, id: &str, on: bool) -> Result<bool> {
+fn set_enabled(state: &mut RuntimeState, id: &str, on: bool) -> Result<()> {
     // Setting it again costs a scene update, and nearly every step changes nothing.
-    let changes = state.disabled_entities.contains(id) == on;
-    if changes {
+    if state.disabled_entities.contains(id) == on {
         state.set_entity_enabled(id, on)?;
     }
-    Ok(changes)
+    Ok(())
+}
+
+/// Of all these lights only the nearest shine.
+fn enable_nearest(state: &mut RuntimeState, mut lights: Vec<(f32, &str)>, budget: usize) -> Result<()> {
+    lights.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
+    for (n, (_, id)) in lights.into_iter().enumerate() {
+        set_enabled(state, id, n < budget)?;
+    }
+    Ok(())
 }
 
 impl RuntimeSystem for Play {
@@ -551,7 +560,7 @@ impl RuntimeSystem for Play {
     fn metrics(&self) -> BTreeMap<String, Value> {
         BTreeMap::from([("school".into(), self.inspect())])
     }
-    fn extract(&self, _state: &RuntimeState, frame: &mut RenderFrame) {
+    fn extract(&self, state: &RuntimeState, frame: &mut RenderFrame) {
         let Some(view) = frame.views.iter_mut().find(|v| v.id == CAMERA) else {
             return;
         };
@@ -560,14 +569,15 @@ impl RuntimeSystem for Play {
         if let Some(fov) = fov {
             view.camera.projection = axiom_core::Projection::Perspective { fov_degrees: fov };
         }
+        let template = &state.compiled.entities[self.probe_slot].reflection_probe;
+        let baking = template.as_ref().is_some_and(|t| self.probes.extract(&self.site, &self.lamps, state, t, frame));
         // The one shadow picture is spread over the room the viewer is in and what shows through
         // its doors. While probes are baked it covers all rooms, or the sun would shine into
         // those outside of it. GAP: E-14
-        let left = self.wide.get();
-        self.wide.set(left.saturating_sub(1));
+        frame.settings.shadow_extent = SHADOW;
         let room = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
-        if let (0, Some(room)) = (left, room.filter(|a| a.kind != "corridor" && a.kind != "roof")) {
-            frame.settings.shadow_extent = frame.settings.shadow_extent.min(ROOM_SHADOW);
+        if let (false, Some(room)) = (baking, room.filter(|a| a.kind != "corridor" && a.kind != "roof")) {
+            frame.settings.shadow_extent = ROOM_SHADOW;
             frame.shadow_center = Some((Vec3::from(room.min) + Vec3::from(room.max)) / 2.0);
         }
         // The engine draws in the order of this list. Near and small things first, so that what

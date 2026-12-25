@@ -56,16 +56,25 @@ export class Walk {
   }
 }
 
-/** From the ground floor's corridor of a building over all its stairs and out on the roof. */
-export function climb(id, storeys) {
-  const walk = new Walk().call("place", { at: [14, 0, -8.8], yaw: -90, pitch: 0 }).check("/area", "eq", `${id}-1F/corridor`).ahead(700);
+/** Every lamp group of the school, in the order in which `school.inspect` names them. */
+export const lamps = [1, 2, 3].flatMap((n) => {
+  const rooms = [1, 2, 3, 4].map((k) => `${n}-${k}`);
+  return [...rooms, "corridor", n === 3 ? "council" : "store", "wc-men", "wc-women"].map((id) => `A-${n}F/${id}`);
+}).concat("A-RF/corridor");
+
+/** From the ground floor's corridor of a building over all its stairs and out on the roof.
+ * `stairs` is the id of their room and `x` where it begins. */
+export function climb(id, storeys, stairs = "stair", x = 0) {
+  const walk = new Walk().call("place", { at: [x || 14, 0, -8.8], yaw: x ? 90 : -90, pitch: 0 }).check("/area", "eq", `${id}-1F/corridor`);
+  if (x) walk.ahead(60).turn(90).turn(90);
+  else walk.ahead(700);
   for (let level = 1; level <= storeys; level++) {
     const height = 3.6 * level;
-    walk.check("/feet/0", "lt", 1.6).turn(-90).ahead(560).check("/feet/1", "gt", height - 1.9);
-    walk.turn(-90).ahead(140).check("/feet/0", "gt", 2.5).turn(-90).ahead(520);
+    walk.check("/feet/0", "lt", x + 1.6).check("/feet/0", "gt", x).turn(-90).ahead(560).check("/feet/1", "gt", height - 1.9);
+    walk.turn(-90).ahead(140).check("/feet/0", "gt", x + 2.5).turn(-90).ahead(520);
     walk.check("/feet/1", "gt", height - 0.05).check("/feet/1", "lt", height + 0.1);
     if (level < storeys) walk.check("/area", "eq", `${id}-${level + 1}F/corridor`).turn(-90).ahead(140);
   }
-  walk.check("/focus", "eq", `${id}-RF/stair/roof-door`).use().wait(140).ahead(200);
+  walk.check("/focus", "eq", `${id}-RF/${stairs}/roof-door`).use().wait(140).ahead(200);
   return walk.check("/area", "eq", `${id}-RF`).check("/feet/2", "lt", -8.2);
 }

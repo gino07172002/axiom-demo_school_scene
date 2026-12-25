@@ -1,21 +1,24 @@
 //! Places the kit's modules and writes the world.
 use crate::{
     check::{floor_file, room_file, Block, Problems, CAMPUS, CORRIDORS, PRESENTATION},
-    describe::{Bay, Building, Floor, Lamps, Placed, Room, Source, UsePart, Window},
+    describe::{Bay, Building, Floor, Lamps, Part, Placed, Room, Source, UsePart, Window},
 };
 use anyhow::{ensure, Context, Result};
 use glam::{Quat, Vec3};
 use school_schema::{
-    Area, Collider, Daylight, Distant, Interact, LampGroup, Look, Place, Pose, Shot, Site, Use, CAMERA, CAPABILITY,
-    INTERACT, SITE, STEPS, SUN, SYSTEM,
+    distance, Area, Collider, Daylight, Distant, Interact, Lamp, LampGroup, Look, Place, Pose, Probe, ProbeKind, Shot,
+    Site, Use, CAMERA, CAPABILITY, INTERACT, PROBE, SITE, STEPS, SUN, SYSTEM,
 };
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A lamp shines into a room next to its own through doors and windows up to this far, in metres.
-const SPILL: f32 = 2.5;
-/// The engine's limit (docs/ENGINE-GAPS.md, E-11).
-const PROBES: usize = 32;
+/// The outer faces of a building, in metres north of its inner south wall.
+const SOUTH: f32 = -0.18;
+const NORTH: f32 = 10.18;
+/// Metres from the fence of a roof at which its wires show.
+const FENCE: f32 = 9.0;
+/// Lamps up to this far from somebody's head, in metres, must all be able to shine at once.
+const SPILL: f32 = 6.0;
 
 pub struct Built {
     pub world: Value,
@@ -23,7 +26,6 @@ pub struct Built {
     pub site: Site,
     /// Id and mesh of everything that is drawn.
     pub placed: Vec<(String, String)>,
-    pub probes: usize,
 }
 
 /// Where in the descriptions something comes from.
@@ -67,6 +69,11 @@ impl Frame {
         let yaw = tidy(turned.x.atan2(-turned.z).to_degrees());
         Pose { at: self.point(pose.at), yaw, pitch: pose.pitch }
     }
+    /// The upright box around a box that may be turned by right angles.
+    fn around(self, [a, b]: [[f32; 3]; 2]) -> [[f32; 3]; 2] {
+        let (a, b) = (Vec3::from(self.point(a)), Vec3::from(self.point(b)));
+        [round(a.min(b)), round(a.max(b))]
+    }
     fn look(self, look: &Look) -> Look {
         Look { eye: self.point(look.eye), target: self.point(look.target) }
     }
@@ -95,7 +102,16 @@ struct Composer<'a> {
     /// Where each place and area comes from.
     origins: BTreeMap<String, Origin>,
     rooms: BTreeMap<String, (Frame, &'a Room, String)>,
-    probes: usize,
+    /// The windows of the storey that is being filled.
+    windows: Vec<Glass>,
+}
+
+/// Windows from the first to the last metre of a storey, and the rooms behind them.
+struct Glass {
+    room: String,
+    window: Window,
+    glass: [f32; 2],
+    rooms: [f32; 2],
 }
 
 /// A storey while it is filled with rooms.
@@ -126,6 +142,7 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
             lamps: vec![],
             daylights: vec![],
             distant: vec![],
+            probes: vec![],
             times: p.times.clone(),
             tour: vec![],
             lamp_budget: p.lamp_budget,
@@ -137,7 +154,7 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
         free: vec![],
         origins: BTreeMap::new(),
         rooms: BTreeMap::new(),
-        probes: 0,
+        windows: vec![],
     };
     for mesh in &source.campus.ground {
         c.place(format!("ground/{mesh}"), mesh, Frame::new([0.0; 3], 0.0), true)?;
@@ -149,6 +166,10 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
         c.building(placed, building, floors)?;
     }
     c.tour();
+    // A roof has no corridor, and the head of the stairs may be without lamps.
+    for probe in &mut c.site.probes {
+        probe.lamps.retain(|g| c.groups.contains_key(g));
+    }
     c.site.lamps = std::mem::take(&mut c.groups).into_values().collect();
     c.examine(problems);
     c.finish()
@@ -220,12 +241,21 @@ impl<'a> Composer<'a> {
         let id = building.roof.as_ref().map_or("", |r| &r.id);
         let corridor = format!("{id}/corridor");
         let on = Storey { id, file: &file, corridor: &corridor, level: floors.len(), levels };
+        if building.roof.is_some() {
+            let exits: Vec<bool> = top.bays.iter().map(|b| self.source.rooms[&b.room].roof.is_some()).collect();
+            for (end, x, out) in [("west", 0.0, exits.first()), ("east", length, exits.last())] {
+                // The house of the stairs stands at the edge itself.
+                let (mesh, from) = if out == Some(&true) { ("roof.fence.side", NORTH - 2.5) } else { ("roof.fence.end", SOUTH) };
+                let x = if end == "west" { -0.12 } else { x + 0.12 };
+                self.fence(format!("{id}/fence-{end}"), mesh, frame.child([x, 0.0, -from], 90.0))?;
+            }
+        }
         let mut first = 0;
         for (n, entry) in top.bays.iter().enumerate() {
             let room = &self.source.rooms[&entry.room];
             let at = frame.child([first as f32 * bay, 0.0, 0.0], 0.0);
             if let (Some(_), Some(exit)) = (&building.roof, &room.roof) {
-                self.room(entry, n, room, at, on)?;
+                self.room(entry, n, room, at, first as f32 * bay, on)?;
                 let id = format!("{id}/{}", entry.id);
                 self.place(format!("{id}/{}", exit.mesh), &exit.mesh, at, true)?;
                 for (k, part) in exit.uses.iter().enumerate() {
@@ -240,44 +270,81 @@ impl<'a> Composer<'a> {
                 for i in first..first + room.bays {
                     let at = frame.child([i as f32 * bay, 0.0, 0.0], 0.0);
                     self.place(format!("{}/roof/{i}", building.id), "roof.bay", at, true)?;
+                    if building.roof.is_some() {
+                        self.fence(format!("{id}/fence-south-{i}"), "roof.fence", at.child([0.0, 0.0, 0.02 - SOUTH], 0.0))?;
+                    }
                 }
+            }
+            for i in (first..first + room.bays).filter(|_| building.roof.is_some()) {
+                let at = frame.child([i as f32 * bay, 0.0, -0.02 - NORTH], 0.0);
+                self.fence(format!("{id}/fence-north-{i}"), "roof.fence", at)?;
             }
             first += room.bays;
         }
+        self.daylights(id, frame)?;
         if let Some(roof) = &building.roof {
+            for (n, part) in roof.parts.iter().enumerate() {
+                let name = format!("{}/{}-{n}", roof.id, part.mesh);
+                self.part(name, None, part, &part.mesh, frame)?;
+            }
             self.area(&roof.id, &roof.name, "roof", &roof.id, frame, [0.0, -0.3, -10.2], [length, 3.4, 0.2]);
         }
         Ok(())
     }
 
-    fn room(&mut self, entry: &Bay, n: usize, room: &'a Room, at: Frame, on: Storey) -> Result<()> {
+    /// Something that stands somewhere, with its stand-in for the distance: that from `space`, or
+    /// from the thing itself.
+    fn part(&mut self, name: String, space: Option<[[f32; 3]; 2]>, part: &Part, mesh: &str, frame: Frame) -> Result<()> {
+        let place = frame.child(part.at, part.yaw);
+        if let Some([w, h, d]) = part.solid {
+            self.owners.push(name.clone());
+            self.site.colliders.push(Collider {
+                center: place.point([w / 2.0, h / 2.0, 0.0]),
+                half: [w / 2.0, h / 2.0, d / 2.0],
+                rotation: (!place.turn.is_near_identity()).then(|| place.rotation()),
+            });
+        }
+        if let Some(far) = &part.far {
+            self.stand_in(&name, far, place, !part.small, part.reach, space.map(|s| frame.around(s)))?;
+        }
+        self.place(name, mesh, place, !part.small)
+    }
+
+    /// The simpler one that is shown further than `reach` from `space` or from itself.
+    fn stand_in(&mut self, near: &str, mesh: &str, at: Frame, shadow: bool, reach: f32, space: Option<[[f32; 3]; 2]>) -> Result<()> {
+        let far = format!("{near}-far");
+        let visual = self.mesh(&far, mesh, shadow)?;
+        self.entity(far.clone(), json!({"core.transform": at.transform(), "render.static_mesh": visual}))?;
+        let itself = &self.source.kit.modules[mesh];
+        let [min, max] = space.unwrap_or_else(|| at.around([itself.min, itself.max]));
+        self.site.distant.push(Distant { near: near.to_owned(), far, reach, min, max });
+        Ok(())
+    }
+
+    /// A length of the fence around a roof that people get to; its wires only flicker from afar.
+    fn fence(&mut self, id: String, mesh: &str, at: Frame) -> Result<()> {
+        self.stand_in(&id, &format!("{mesh}.far"), at, false, FENCE, None)?;
+        self.place(id, mesh, at, false)
+    }
+
+    /// `x` is where the room begins on its storey.
+    fn room(&mut self, entry: &Bay, n: usize, room: &'a Room, at: Frame, x: f32, on: Storey) -> Result<()> {
         let id = format!("{}/{}", on.id, entry.id);
         let file = room_file(&entry.room);
         let width = room.bays as f32 * self.source.kit.bay;
+        let depth = if room.open { -7.58 } else { -7.5 };
+        let space = [[0.0, -0.3, depth], [width, 3.4, 0.0]];
         for (n, part) in room.parts.iter().enumerate() {
             if !part.on.holds(on.level, on.levels) {
                 continue;
             }
-            let place = at.child(part.at, part.yaw);
-            let name = format!("{id}/{}-{n}", part.mesh);
-            if let Some([w, h, d]) = part.solid {
-                self.owners.push(name.clone());
-                self.site.colliders.push(Collider {
-                    center: place.point([w / 2.0, h / 2.0, 0.0]),
-                    half: [w / 2.0, h / 2.0, d / 2.0],
-                    rotation: (!place.turn.is_near_identity()).then(|| place.rotation()),
-                });
-            }
-            if let Some(mesh) = &part.far {
-                let far = format!("{name}-far");
-                let visual = self.mesh(&far, mesh, !part.small)?;
-                self.entity(far.clone(), json!({"core.transform": place.transform(), "render.static_mesh": visual}))?;
-                self.site.distant.push(Distant { area: id.clone(), near: name.clone(), far });
-            }
-            self.place(name, &part.mesh, place, !part.small)?;
+            let mesh = part.mesh_at(on.level);
+            self.part(format!("{id}/{mesh}-{n}"), Some(space), part, &mesh, at)?;
         }
         if let Some(window) = &room.daylight {
-            self.daylight(&id, window, at.child(window.at, 0.0), window.size[0])?;
+            let (middle, half) = (x + window.at[0], window.size[0] / 2.0);
+            let (glass, rooms) = ([middle - half, middle + half], [x, x + width]);
+            self.windows.push(Glass { room: id.clone(), window: *window, glass, rooms });
         }
         for i in 0..room.bays {
             let place = at.child([i as f32 * self.source.kit.bay, 0.0, 0.0], 0.0);
@@ -288,17 +355,19 @@ impl<'a> Composer<'a> {
         }
         if let Some(lamps) = &room.lamps {
             let group = if lamps.group.is_some() { on.corridor } else { &id };
-            self.lamps(&id, group, on.id, lamps, at, true)?;
+            self.fixture(&id, group, on.id, lamps, at)?;
+            self.light(&id, group, lamps, at, lamps.light.size[0])?;
         }
         for (i, part) in room.uses.iter().enumerate() {
             let from = Origin { file: file.clone(), field: format!("use[{i}]") };
             self.usable(&id, &id, on.corridor, part, at, from)?;
         }
         let name = room.title(&entry.id);
-        let depth = if room.open { -7.58 } else { -7.5 };
-        self.area(&id, &name, &entry.room, on.id, at, [0.0, -0.3, depth], [width, 3.4, 0.0]);
+        self.area(&id, &name, &entry.room, on.id, at, space[0], space[1]);
         // A probe holds the light of its room, so a closed room does not glow with the sky.
-        self.probe(&id, at, [width / 2.0, 1.7, -3.75], [width / 2.0, 1.95, 3.8], 1)?;
+        let own = room.lamps.as_ref().filter(|l| l.group.is_none()).map(|_| id.clone());
+        let lamps = own.into_iter().chain([on.corridor.to_owned()]).collect();
+        self.probe(id.clone(), on.id, ProbeKind::Room, at, [width / 2.0, 1.7, -3.75], [[0.0, -0.25, -7.55], [width, 3.65, 0.05]], lamps);
         self.origins.insert(format!("{id} lamps"), Origin { file: on.file.into(), field: format!("bays[{n}]") });
         self.stop(&id, &name, at.pose(&room.arrive), Origin { file, field: "arrive".into() });
         self.rooms.insert(id, (at, room, name));
@@ -318,9 +387,11 @@ impl<'a> Composer<'a> {
         let mut first = 0;
         for (n, entry) in floor.bays.iter().enumerate() {
             let room = &source.rooms[&entry.room];
-            self.room(entry, n, room, frame.child([first as f32 * bay, 0.0, 0.0], 0.0), on)?;
+            let x = first as f32 * bay;
+            self.room(entry, n, room, frame.child([x, 0.0, 0.0], 0.0), x, on)?;
             first += room.bays;
         }
+        self.daylights(&floor.id, frame)?;
         let lamps = &source.corridors.lamps;
         for i in 0..first {
             let name = floor.corridor.get(&i).map_or("window", String::as_str);
@@ -329,24 +400,65 @@ impl<'a> Composer<'a> {
             let at = frame.child([i as f32 * bay, 0.0, 0.0], 0.0);
             let id = format!("{corridor}/{i}");
             self.place(id.clone(), &kind.mesh, at, true)?;
-            self.lamps(&id, &corridor, &floor.id, lamps, at, i % lamps.every == 0)?;
+            self.fixture(&id, &corridor, &floor.id, lamps, at)?;
             for (k, part) in kind.uses.iter().enumerate() {
                 let from = Origin { file: CORRIDORS.into(), field: format!("kinds.{name}.use[{k}]") };
                 self.usable(&id, &corridor, &corridor, part, at, from)?;
             }
         }
         let length = first as f32 * bay;
+        // The lamps of a corridor are one long light, or a long one would need more than there are.
+        self.light(&corridor, &corridor, lamps, frame.child([(length - bay) / 2.0, 0.0, 0.0], 0.0), length - bay + lamps.light.size[0])?;
         if let Some(window) = &source.corridors.daylight {
             let [x, y, z] = window.at;
             let at = frame.child([length / 2.0 + x, y, z], 180.0);
-            self.daylight(&corridor, window, at, length - bay + window.size[0])?;
+            self.daylight(&corridor, &floor.id, window, at, length - bay + window.size[0], (frame, [[0.0, -0.3, -10.0], [length, 3.4, -7.5]]))?;
         }
         let name = format!("{} 走廊", floor.name);
         self.area(&corridor, &name, "corridor", &floor.id, frame, [0.0, -0.3, -10.0], [length, 3.4, -7.5]);
         self.origins.insert(format!("{corridor} lamps"), Origin { file: file.into(), field: "bays".into() });
         let middle = Pose { at: [length / 2.0, 0.0, -8.8], yaw: -90.0, pitch: 0.0 };
         self.stop(&corridor, &name, frame.pose(&middle), Origin { file: file.into(), field: "bays".into() });
-        self.probe(&corridor, frame, [length / 2.0, 1.4, -8.79], [length / 2.0, 1.5, 1.23], 2)
+        let hall = [[0.0, -0.1, -10.02], [length, 2.9, -7.56]];
+        self.probe(corridor.clone(), &floor.id, ProbeKind::Corridor, frame, [length / 2.0, 1.4, -8.79], hall, vec![corridor.clone()]);
+        // The one for all rooms is taken in the widest near the middle.
+        let nearest = |x: f32| ((x - length / 2.0).abs() * 10.0) as i32;
+        let mut first = 0;
+        let mut rooms = vec![];
+        for entry in &floor.bays {
+            let room = &source.rooms[&entry.room];
+            let middle = (first as f32 + room.bays as f32 / 2.0) * bay;
+            rooms.push((room.open, -(room.bays as i32), nearest(middle), middle, entry));
+            first += room.bays;
+        }
+        let (.., middle, entry) = rooms.into_iter().min_by_key(|r| (r.0, r.1, r.2)).context("a floor without rooms")?;
+        let own = format!("{}/{}", floor.id, entry.id);
+        let lamps = if self.groups.contains_key(&own) { own } else { corridor };
+        let all = [[0.0, -0.25, -10.02], [length, 3.65, 0.05]];
+        self.probe(format!("{}/all", floor.id), &floor.id, ProbeKind::Storey, frame, [middle, 1.7, -3.75], all, vec![lamps]);
+        Ok(())
+    }
+
+    /// The windows of a storey: one light for those that are alike and next to each other.
+    fn daylights(&mut self, floor: &str, frame: Frame) -> Result<()> {
+        let mut runs: Vec<Glass> = vec![];
+        for next in std::mem::take(&mut self.windows) {
+            let alike = |g: &Glass| {
+                let same = |a: f32, b: f32| (a - b).abs() < 1e-3;
+                let (a, b) = (&g.window, &next.window);
+                same(g.rooms[1], next.rooms[0])
+                    && [(a.at[1], b.at[1]), (a.at[2], b.at[2]), (a.size[1], b.size[1]), (a.range, b.range)].iter().all(|(a, b)| same(*a, *b))
+            };
+            match runs.last_mut().filter(|g| alike(g)) {
+                Some(run) => (run.glass[1], run.rooms[1]) = (next.glass[1], next.rooms[1]),
+                None => runs.push(next),
+            }
+        }
+        for Glass { room, window, glass: [from, to], rooms: [west, east] } in runs {
+            let at = frame.child([(from + to) / 2.0, window.at[1], window.at[2]], 0.0);
+            self.daylight(&room, floor, &window, at, to - from, (frame, [[west, -0.3, -7.5], [east, 3.4, 0.0]]))?;
+        }
+        Ok(())
     }
 
     /// The moves of the presentation, those of rooms put where the rooms are.
@@ -389,25 +501,20 @@ impl<'a> Composer<'a> {
             }
         }
         for area in &self.site.areas {
-            let near = |at: [f32; 3]| {
-                let at = Vec3::from(at);
-                at.distance(at.clamp(area.min.into(), area.max.into())) <= SPILL
-            };
-            let groups = self.site.lamps.iter().filter(|g| g.floor == area.floor);
-            let lights = groups.flat_map(|g| &g.lights).filter(|(_, at)| near(*at)).count();
+            let Some(from) = self.origins.get(&format!("{} lamps", area.id)) else { continue };
+            let lights: Vec<&Lamp> = self.site.lamps.iter().filter(|g| g.floor == area.floor).flat_map(|g| &g.lights).collect();
             let budget = self.site.lamp_budget;
-            if let (true, Some(from)) = (lights > budget, self.origins.get(&format!("{} lamps", area.id))) {
+            let steps = |i: usize| (0..).map(move |n| area.min[i] + n as f32).take_while(move |v| *v <= area.max[i]);
+            let heads = steps(0).flat_map(|x| steps(2).map(move |z| [x, area.min[1] + 1.8, z]));
+            let most = heads.map(|head| lights.iter().filter(|l| distance(head, l.min, l.max) <= SPILL).count()).max().unwrap_or(0);
+            if most > budget {
                 let why = format!(
-                    "{lights} lamps shine in and beside {}, only {budget} can ({PRESENTATION}: lamp_budget): \
-                     use fewer lights in the room, or a larger lamps.every in {CORRIDORS}",
+                    "{most} lamps shine around somebody in {}, only {budget} can ({PRESENTATION}: lamp_budget): \
+                     put fewer narrow rooms next to each other",
                     area.id
                 );
                 problems.add(&from.file, &from.field, why);
             }
-        }
-        if self.probes > PROBES {
-            let why = format!("{} rooms and corridors need a probe each, the engine has {PROBES}", self.probes);
-            problems.add(CAMPUS, "buildings", why);
         }
         self.plots(problems);
     }
@@ -453,36 +560,25 @@ impl<'a> Composer<'a> {
 
     #[allow(clippy::too_many_arguments)]
     fn area(&mut self, id: &str, name: &str, kind: &str, floor: &str, frame: Frame, a: [f32; 3], b: [f32; 3]) {
-        let (a, b) = (Vec3::from(frame.point(a)), Vec3::from(frame.point(b)));
+        let [min, max] = frame.around([a, b]);
         self.site.areas.push(Area {
             id: id.to_owned(),
             name: name.to_owned(),
             kind: kind.to_owned(),
             floor: floor.to_owned(),
-            min: round(a.min(b)),
-            max: round(a.max(b)),
+            min,
+            max,
         });
     }
 
-    fn probe(&mut self, id: &str, frame: Frame, at: [f32; 3], half: [f32; 3], priority: i32) -> Result<()> {
-        self.probes += 1;
-        self.entity(
-            format!("{id}/probe"),
-            json!({
-                "core.transform": frame.child(at, 0.0).transform(),
-                "render.reflection_probe": {
-                    "box_extents": half, "blend_distance": 0.12, "priority": priority,
-                    "intensity": 1.0, "diffuse_intensity": 1.6,
-                    // Not "on_change": the camera moves the shadow's centre, which counts as a
-                    // change, and every step would bake all probes again. The plugin asks for it. GAP: E-18
-                    "refresh": "on_load",
-                    "source": {"mode": "scene", "far": 40}
-                }
-            }),
-        )
+    #[allow(clippy::too_many_arguments)]
+    fn probe(&mut self, id: String, floor: &str, kind: ProbeKind, frame: Frame, at: [f32; 3], space: [[f32; 3]; 2], lamps: Vec<String>) {
+        let [min, max] = frame.around(space);
+        self.site.probes.push(Probe { id, floor: floor.to_owned(), kind, at: frame.point(at), min, max, lamps });
     }
 
-    fn lamps(&mut self, id: &str, group: &str, floor: &str, lamps: &Lamps, at: Frame, light: bool) -> Result<()> {
+    /// What hangs from the ceiling, dark and lit.
+    fn fixture(&mut self, id: &str, group: &str, floor: &str, lamps: &Lamps, at: Frame) -> Result<()> {
         self.place(format!("{id}/lamps"), &lamps.fixture, at, false)?;
         let lit = format!("{id}/lamps-lit");
         let visual = self.mesh(&lit, &format!("{}.lit", lamps.fixture), false)?;
@@ -490,39 +586,38 @@ impl<'a> Composer<'a> {
             lit.clone(),
             json!({"core.transform": at.transform(), "render.static_mesh": visual}),
         )?;
-        let entry = self
-            .groups
-            .entry(group.to_owned())
-            .or_insert_with(|| LampGroup {
-                id: group.to_owned(),
-                floor: floor.to_owned(),
-                lights: vec![],
-                lit: vec![],
-            });
-        entry.lit.push(lit);
-        if light {
-            let l = &lamps.light;
-            let name = format!("{id}/light");
-            entry.lights.push((name.clone(), at.point(l.at)));
-            let down = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-            self.entity(
-                name,
-                json!({
-                    "core.transform": {"position": at.point(l.at), "rotation": (at.turn * down).to_array().map(tidy)},
-                    "render.light": {
-                        "kind": "area", "color": [1.0, 0.95, 0.86], "intensity": l.intensity,
-                        "range": l.range, "area": {"shape": "rect", "size": l.size}
-                    }
-                }),
-            )?;
-        }
+        let group = group.to_owned();
+        let new = || LampGroup { id: group.clone(), floor: floor.to_owned(), lights: vec![], lit: vec![] };
+        self.groups.entry(group.clone()).or_insert_with(new).lit.push(lit);
         Ok(())
     }
 
+    /// What shines, for the fixtures of a group that is there already.
+    fn light(&mut self, id: &str, group: &str, lamps: &Lamps, at: Frame, width: f32) -> Result<()> {
+        let l = &lamps.light;
+        let ([x, y, z], [w, d]) = (l.at, [width / 2.0, l.size[1] / 2.0]);
+        let id = format!("{id}/light");
+        let [min, max] = at.around([[x - w, y, z - d], [x + w, y, z + d]]);
+        let group = self.groups.get_mut(group).with_context(|| format!("{id} belongs to no lamps"))?;
+        group.lights.push(Lamp { id: id.clone(), min, max });
+        let down = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        self.entity(
+            id,
+            json!({
+                "core.transform": {"position": at.point(l.at), "rotation": (at.turn * down).to_array().map(tidy)},
+                "render.light": {
+                    "kind": "area", "color": [1.0, 0.95, 0.86], "intensity": l.intensity,
+                    "range": l.range, "area": {"shape": "rect", "size": [width, l.size[1]]}
+                }
+            }),
+        )
+    }
+
     /// The plugin gives it the colour and strength of the time of day.
-    fn daylight(&mut self, area: &str, window: &Window, at: Frame, width: f32) -> Result<()> {
-        let light = format!("{area}/daylight");
-        self.site.daylights.push(Daylight { light: light.clone(), area: area.to_owned() });
+    fn daylight(&mut self, id: &str, floor: &str, window: &Window, at: Frame, width: f32, (frame, rooms): (Frame, [[f32; 3]; 2])) -> Result<()> {
+        let light = format!("{id}/daylight");
+        let [min, max] = frame.around(rooms);
+        self.site.daylights.push(Daylight { light: light.clone(), floor: floor.to_owned(), min, max });
         self.entity(
             light,
             json!({
@@ -589,6 +684,16 @@ impl<'a> Composer<'a> {
         self.entity(SUN.into(), json!({
             "core.transform": {"position": [0, 60, 0]},
             "render.light": {"kind": "directional", "intensity": 1.0, "shadows": true}}))?;
+        // The plugin bakes with it what `school.site` has in `probes`. GAP: E-11
+        self.entity(PROBE.into(), json!({
+            "core.transform": {"position": [0, 2, 0]},
+            "render.reflection_probe": {
+                "box_extents": [1, 1, 1], "blend_distance": 0.12, "intensity": 1.0, "diffuse_intensity": 1.6,
+                // Not "on_change": the camera moves the shadow's centre, which counts as a
+                // change, and every step would bake again. GAP: E-18
+                "refresh": "on_load",
+                "source": {"mode": "scene", "far": 40}
+            }}))?;
         let eye = self.site.tour[0].from.eye;
         self.entity(CAMERA.into(), json!({
             "core.transform": {"position": eye},
@@ -608,7 +713,7 @@ impl<'a> Composer<'a> {
             "resources": {
                 "audio.library": {"clips": sounds.clips},
                 "input.bindings": bindings(),
-                "render.settings": {"accent": [1, 1, 1], "shadow_extent": 26, "shadow_follow_camera": true},
+                "render.settings": {"accent": [1, 1, 1], "shadow_extent": 40, "shadow_follow_camera": true},
                 "render.environment": self.site.times[0].environment,
                 "render.mesh_library": {"meshes": library},
                 SITE: self.site,
@@ -620,7 +725,6 @@ impl<'a> Composer<'a> {
             manifest: json!({"id": "school.campus", "version": 1, "world": "world.json", "capabilities": capabilities}),
             site: self.site,
             placed: self.placed,
-            probes: self.probes,
         })
     }
 }

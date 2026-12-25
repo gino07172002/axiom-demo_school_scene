@@ -2,6 +2,7 @@
 //! tour and the HUD. Content comes from `school-build`; nothing here knows a room by name.
 mod hud;
 mod play;
+mod probes;
 mod walk;
 
 use anyhow::Result;

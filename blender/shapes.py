@@ -135,14 +135,15 @@ class Module:
                 [p, q, q, p],
             )
 
-    def dial(self, region, middle, radius, sides):
-        """A round picture of the atlas that looks east."""
+    def dial(self, region, middle, radius, sides, south=False):
+        """A round picture of the atlas that looks east, or south."""
         x, y, w, h = _regions()[region]
         size = _atlas["size"]
         ring = [(math.cos(2 * math.pi * i / sides), math.sin(2 * math.pi * i / sides)) for i in range(sides)]
+        dx, dy = (1, 0) if south else (0, 1)
         self._face(
             "prints",
-            [(middle[0], middle[1] + a * radius, middle[2] + b * radius) for a, b in ring],
+            [(middle[0] + a * radius * dx, middle[1] + a * radius * dy, middle[2] + b * radius) for a, b in ring],
             [((x + w / 2 + a * w * 0.48) / size, 1 - (y + h / 2 - b * h * 0.48) / size) for a, b in ring],
         )
 
@@ -286,7 +287,9 @@ class Module:
         ring = [(math.cos(2 * math.pi * i / sides), math.sin(2 * math.pi * i / sides)) for i in range(sides + 1)]
         for a, b in zip(ring, ring[1:]):
             foot = [(x + p[0] * radius, y + p[1] * radius, z) for p in (a, b)]
-            self._face(key, [*foot, (x, y, z + height)], [(0, 0), (radius, 0), (radius / 2, height)])
+            slant = math.hypot(radius, height)
+            normals = [(q[0] * height / slant, q[1] * height / slant, radius / slant) for q in (a, b, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))]
+            self._face(key, [*foot, (x, y, z + height)], [(0, 0), (radius, 0), (radius / 2, height)], normals)
 
     def ball(self, middle, radius, key, sides=16, rings=8, high=1.0):
         """`high`: its height against its width."""
@@ -581,27 +584,31 @@ def _font():
     return _loaded[0]
 
 
-def lettering(body, width, height, size, texels):
-    """Dark letters on a white plate of width x height metres, as a picture with `texels` rows."""
+def lettering(body, width, height, size, texels, ink=(0.08, 0.08, 0.09), plate=(0.91, 0.91, 0.88), lines=False):
+    """Letters on a plate of width x height metres, as a picture with `texels` rows. `lines`: they
+    begin at its upper left instead of standing in the middle."""
     curve = bpy.data.curves.new(body, "FONT")
     curve.body, curve.size, curve.resolution_u = body, size, 6
-    curve.align_x, curve.align_y, curve.font = "CENTER", "CENTER", _font()
+    curve.align_x, curve.align_y, curve.font = ("LEFT", "TOP", _font()) if lines else ("CENTER", "CENTER", _font())
+    dx, dy = (0.02 - width / 2, height / 2 - 0.02) if lines else (0, 0)
     o = bpy.data.objects.new(body, curve)
     bpy.context.collection.objects.link(o)
     mesh = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
     mesh.calc_loop_triangles()
     fine = 3
     rows, columns = texels * fine, round(texels * width / height / 4) * 4 * fine
-    ink = np.zeros((rows, columns), bool)
+    drawn = np.zeros((rows, columns), bool)
     for t in mesh.loop_triangles:
         p = [mesh.vertices[i].co for i in t.vertices]
-        p = np.array([((c.x / width + 0.5) * columns, (c.y / height + 0.5) * rows) for c in p])
+        p = np.array([(((c.x + dx) / width + 0.5) * columns, ((c.y + dy) / height + 0.5) * rows) for c in p])
         (x0, y0), (x1, y1) = np.floor(p.min(0)).astype(int), np.ceil(p.max(0)).astype(int)
         x0, y0 = max(x0, 0), max(y0, 0)
+        if x0 >= columns or y0 >= rows or x1 <= 0 or y1 <= 0:
+            continue  # beyond the plate
         yy, xx = np.mgrid[y0 : min(y1, rows), x0 : min(x1, columns)] + 0.5
         side = [(b[0] - a[0]) * (yy - a[1]) - (b[1] - a[1]) * (xx - a[0]) for a, b in zip(p, np.roll(p, -1, 0))]
         inside = np.all([v >= 0 for v in side], 0) | np.all([v <= 0 for v in side], 0)
-        ink[y0 : y0 + inside.shape[0], x0 : x0 + inside.shape[1]] |= inside
+        drawn[y0 : y0 + inside.shape[0], x0 : x0 + inside.shape[1]] |= inside
     bpy.data.objects.remove(o)
-    cover = ink.reshape(texels, fine, -1, fine).mean((1, 3))[..., None]
-    return np.array([0.91, 0.91, 0.88]) * (1 - cover) + np.array([0.08, 0.08, 0.09]) * cover
+    cover = drawn.reshape(texels, fine, -1, fine).mean((1, 3))[..., None]
+    return np.array(plate) * (1 - cover) + np.array(ink) * cover
