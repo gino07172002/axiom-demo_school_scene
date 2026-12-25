@@ -111,6 +111,31 @@ def wall_clock(m, x, y, z, r=0.17):
         m.prism_x(x + 0.055, (y, z), (y + long * math.sin(a), z + long * math.cos(a)), thick, "black")
 
 
+def blackboard(m, w, used):
+    """On the west wall, whose face is at x = `w`, with a speaker and a clock above it. `used`:
+    with the last lesson on it."""
+    y0, y1, z0, z1 = 1.75, 5.65, 0.92, 2.12
+    x = w + 0.03
+    if used:
+        m._face("board", [(x, y0, z0), (x, y1, z0), (x, y1, z1), (x, y0, z1)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+    else:
+        m.box(w, y0, z0, x, y1, z1, "chalkboard", "west")
+    for a in ((y0 - 0.05, z0 - 0.05, y1 + 0.05, z0), (y0 - 0.05, z1, y1 + 0.05, z1 + 0.05)):
+        m.box(w, a[0], a[1], w + 0.05, a[2], a[3], "wood", "west")
+    for y in (y0 - 0.05, y1):
+        m.box(w, y, z0, w + 0.05, y + 0.05, z1, "wood", "west top bottom", turn=True)
+    m.box(w, y0, z0 - 0.1, w + 0.12, y1, z0 - 0.085, "alu", "west")
+    m.box(w + 0.112, y0, z0 - 0.085, w + 0.12, y1, z0 - 0.065, "alu")
+    for i, y in enumerate((2.3, 2.42, 2.55, 5.1)):
+        m.box(w + 0.06, y, z0 - 0.085, w + 0.072, y + 0.07, z0 - 0.073, "red" if i == 1 else "paper", "bottom")
+    for y in (4.4, 2.75):
+        m.slab(w + 0.025, y, z0 - 0.085, w + 0.1, y + 0.16, z0 - 0.045, "felt", 0.012, edge="cloth.navy")
+    # speaker and clock
+    m.slab(w - 0.05, 3.3, 2.38, w + 0.16, 3.75, 2.68, "wood.dark", 0.015)
+    m.print("speaker", (w + 0.162, 3.525, 2.42), 0.37, "east", 0.22)
+    wall_clock(m, w, 4.35, 2.52)
+
+
 def letters(text, width, height, size, ink=(0.08, 0.08, 0.09), plate=(0.91, 0.91, 0.88), rough=0.45, name=None):
     """The name of a surface with these letters on it, 0 to 1 over a plate of that size. With a
     `name` of its own, `text` may be several lines."""

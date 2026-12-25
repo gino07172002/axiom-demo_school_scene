@@ -34,6 +34,18 @@
 | **保健室** | **中庭** |
 | ![保健室](docs/images/health-noon.jpg) | ![中庭](docs/images/court-morning.jpg) |
 
+管理棟二、三樓的特別教室:
+
+| 圖書室 | 音樂室 |
+|---|---|
+| ![圖書室](docs/images/library-noon.jpg) | ![音樂室的平台鋼琴](docs/images/music-noon.jpg) |
+| **理科室** | **理科準備室** |
+| ![理科室](docs/images/science-noon.jpg) | ![理科準備室](docs/images/prep-noon.jpg) |
+| **家庭科室** | **電腦教室** |
+| ![家庭科室](docs/images/kitchen-noon.jpg) | ![電腦教室](docs/images/computer-noon.jpg) |
+| **夜晚的放送室** | **夜晚的視聽教室** |
+| ![夜晚的放送室](docs/images/radio-night.jpg) | ![夜晚的視聽教室](docs/images/film-night.jpg) |
+
 準心指到能用的東西時,右下角出現提示:
 
 ![右下角的開門提示](docs/images/prompt-door.jpg)
@@ -42,19 +54,22 @@
 
 ## 目前進度
 
-里程碑 M5,目前有兩棟校舍:
+里程碑 M6,目前有兩棟三層校舍:
 
 - **教室棟**(三層,長 58.5 m):12 間教室、每層男女廁所與走廊洗手台、教材室、生徒会室、東西兩座樓梯,以及有水塔、冷氣室外機與圍網的屋頂。
-- **管理棟**(目前只有一樓):昇降口、事務室、校長室、職員室、保健室、多目的廁所與給湯室。
+- **管理棟**(三層,同樣長):
+  - 一樓:昇降口、事務室、校長室、職員室、保健室、多目的廁所與給湯室。
+  - 二樓:圖書室、放送室、美術室、家庭科室、電腦教室。
+  - 三樓:理科室與準備室、音樂室與樂器庫、視聽教室。
 - 兩棟之間的**中庭**:步道、草地、灌木、長椅與校訓石碑。
 
-所有房間都走得進去。能開門(包括廁所隔間)、能開關燈,有早晨、中午、黃昏、夜晚四個時段。校舍由描述檔組成:換一間房間只要改一個字,寫錯時建置會拒絕並指出位置,見 [怎麼改校舍](docs/EXTENDING.md)。管理棟二、三樓、體育館、泳池、操場設施與隱密空間在後續里程碑,見 [計畫](docs/plan-school.md)。
+所有房間都走得進去。能開門(包括廁所隔間)、能開關燈,有早晨、中午、黃昏、夜晚四個時段。校舍由描述檔組成:換一間房間只要改一個字,寫錯時建置會拒絕並指出位置,見 [怎麼改校舍](docs/EXTENDING.md)。體育館、泳池、操場設施與隱密空間在後續里程碑,見 [計畫](docs/plan-school.md)。
 
-整個校園約 30 萬個三角形,做法見 [怎麼減面而不改變畫面](docs/TRIANGLES.md)。
+整個校園約 41 萬個三角形,做法見 [怎麼減面而不改變畫面](docs/TRIANGLES.md)。
 
 已知問題:
 
-- 效能還沒確認達標。目標是 1805×950 下每格 33 ms 以內(GeForce MX150 筆電),但量測時 GPU 一直過熱降頻到 139 MHz,實機只有 4–8 FPS,沒有一筆全速的樣本。由降頻數據換算,夜晚高畫質約 27 ms、低畫質約 18 ms,只是估計,而且是 M4 的數字,加上管理棟與中庭後還沒重量。標題畫面可切到低畫質(關閉環境光遮蔽、燈光減半)。
+- 效能還沒確認達標。目標是 1805×950 下每格 33 ms 以內(GeForce MX150 筆電),但量測時 GPU 一直過熱降頻到 139 MHz,實機只有 4–8 FPS,沒有一筆全速的樣本。由降頻數據換算(M6,夜晚),高畫質約 40–54 ms、低畫質約 19–32 ms,只是粗估,但高畫質很可能超過目標。標題畫面可切到低畫質(關閉環境光遮蔽、燈光減半)。
 - 鏡子的倒影模糊(引擎沒有平面反射,E-10)。
 - 燈光會穿牆(引擎還沒有局部光的陰影),目前只讓同一層樓的燈發光來遮掩。
 - 太陽低的時候(早晨、黃昏),樓梯間的牆角有一條極細的亮線(引擎的陰影偏移,E-24);教室的時鐘四個時段都停在 4 點半。
@@ -83,11 +98,12 @@
 
 ```powershell
 node audio/render.mjs          # 音樂與音效(約 1 分鐘)
-scripts/build.ps1 -Kit         # Blender 模組與世界(約 1.5 分鐘)
+scripts/build.ps1 -Kit         # Blender 模組與世界(約 10 分鐘;只改描述檔時不加 `-Kit`)
 cargo run -p school-app        # 開始玩
-scripts/verify.ps1             # 不開視窗,自動走 12 條路線:樓梯到屋頂、門、開關、中庭到昇降口、管理棟每間房間等
+scripts/verify.ps1             # 不開視窗,自動走 14 條路線:樓梯到屋頂、門、開關、中庭到昇降口、管理棟每間房間等
 scripts/shots.ps1              # 固定機位截圖
 node acceptance/coplanar.mjs   # 找出會閃爍的重疊表面
+node acceptance/visible.mjs    # 幾個視角送出多少、看得到多少
 node acceptance/materials.mjs  # 檢查每種材質的貼圖,更新 docs/MATERIALS.md
 acceptance/extend.ps1          # 在副本上換房間、加樓層、加一棟並走一遍,再確認寫錯會被拒絕
 acceptance/live.ps1            # 操作真實視窗並截圖
@@ -108,7 +124,7 @@ acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 | 改某種房間裡的門、燈、開關、擺設 | `kit/rooms/*.json` |
 | 換某個模組的模型 | `blender/` 裡同名的函式,再跑 `scripts/build.ps1 -Kit -Only 名稱` |
 | 改材質 | `blender/surfaces.py` |
-| 改海報、通知、板書、窗外街景 | `textures/src/make.mjs`(管理棟的在 `office.mjs`),執行後再跑 `scripts/build.ps1 -Kit` |
+| 改海報、通知、板書、窗外街景 | `textures/src/make.mjs`(管理棟一樓的在 `office.mjs`,特別教室的在 `special.mjs`),執行後再跑 `scripts/build.ps1 -Kit` |
 | 改時段、導覽路線、出生點 | `site/presentation.json` |
 | 換音樂或音效 | `audio/` 放同名的 WAV,或改 `audio/sounds.json` |
 
@@ -122,6 +138,7 @@ acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 - [怎麼減面而不改變畫面](docs/TRIANGLES.md)
 - [材質表](docs/MATERIALS.md)
 - [引擎與 UI 的功能缺口](docs/ENGINE-GAPS.md)
+- [大場景:一般引擎怎麼做,Axiom 還缺什麼](docs/ENGINE-LARGE-SCENES.md)
 - [工作紀錄](WORKLOG.md)
 
 ## 素材來源

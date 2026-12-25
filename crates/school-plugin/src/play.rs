@@ -160,7 +160,8 @@ impl Play {
         slot(STEPS)?;
         let mut bounds = HashMap::new();
         for entity in &state.compiled.entities {
-            let mesh = entity.components.get("render.static_mesh").and_then(|m| m["mesh"].as_str());
+            // The build tool tags every mesh with the name of its module.
+            let mesh = entity.components.get("render.static_mesh").and_then(|m| m["tags"][0].as_str());
             if let Some(b) = mesh.and_then(|m| site.bounds.get(m)) {
                 bounds.insert(entity.id.clone(), b.map(Vec3::from));
             }

@@ -45,7 +45,7 @@ paths = {k: m["path"] for k, m in json.load(open(os.path.join(pack, "modules.jso
 kits, copies = {}, {}
 solid, faces = [], []
 for e in world["entities"]:
-    mesh = e["components"].get("render.static_mesh", {}).get("mesh")
+    mesh = (e["components"].get("render.static_mesh", {}).get("tags") or [None])[0]
     if mesh not in paths:
         continue
     if mesh not in kits:

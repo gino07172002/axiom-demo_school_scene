@@ -8,6 +8,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { office } from "./office.mjs";
+import { special } from "./special.mjs";
 
 const out = path.join(import.meta.dirname, "..");
 const browser = [
@@ -162,6 +163,9 @@ const sheets = { prints: [page(size, size, html.join("\n"), "background:#e8e4d8;
 [regions, html] = [{}, []];
 office(put);
 sheets.office = [page(size, size, html.join("\n"), "background:#e8e4d8;"), regions];
+[regions, html] = [{}, []];
+special(put);
+sheets.special = [page(size, size, html.join("\n"), "background:#e8e4d8;"), regions];
 
 /* ---- the blackboard: 3.9 x 1.2 m ---- */
 const [bw, bh] = [2048, 640];
@@ -192,7 +196,10 @@ const FAR = 1024;
 const far = `<!doctype html><style>body{margin:0;background:#0000;overflow:hidden}</style><canvas id="c" width="${FAR}" height="${FAR}"></canvas><script>(${paintFar})(document.getElementById("c").getContext("2d"))</script>`;
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "prints-"));
+// `node make.mjs NAME...` draws only those.
+const only = process.argv.slice(2);
 function shoot(name, w, h, text, ...more) {
+  if (only.length && !only.includes(name)) return;
   const source = path.join(work, name + ".html");
   fs.writeFileSync(source, text);
   const picture = path.join(out, name + ".png");

@@ -171,7 +171,7 @@ class Module:
         """The walls of a box seen from within it, without its east side."""
         turn = _turner(yaw)
         c = [turn(x0, y0), turn(x1, y0), turn(x1, y1), turn(x0, y1)]
-        for (a, b), run in (((c[1], c[0]), x1 - x0), ((c[0], c[3]), y1 - y0), ((c[3], c[2]), x1 - x0)):
+        for (a, b), run in (((c[0], c[1]), x1 - x0), ((c[3], c[0]), y1 - y0), ((c[2], c[3]), x1 - x0)):
             self._face(key, [(*b, z0), (*a, z0), (*a, z1), (*b, z1)], [(0, z0), (run, z0), (run, z1), (0, z1)])
 
     def back(self, x, y0, y1, z0, z1, bend, thick, key, yaw=None, parts=3):
@@ -434,11 +434,12 @@ _places = {}
 def _place(region):
     """The surface a printed sheet is on, how large that is, and x, y, w, h."""
     if not _places:
-        for name in ("prints", "office"):
+        for name in ("prints", "office", "special"):
             path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "textures", name + ".json")
             with open(path, encoding="utf-8") as f:
                 atlas = json.load(f)
-            _places.update({k: (name, atlas["size"], *v) for k, v in atlas["regions"].items()})
+            # Three pixels less all around, or the paper below the sheet shines through at its edge.
+            _places.update({k: (name, atlas["size"], x + 3, y + 3, w - 6, h - 6) for k, (x, y, w, h) in atlas["regions"].items()})
     return _places[region]
 
 

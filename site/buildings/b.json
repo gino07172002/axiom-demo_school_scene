@@ -1,6 +1,6 @@
 {
   "id": "B",
-  "floors": ["b-1f"],
+  "floors": ["b-1f", "b-2f", "b-3f"],
   "roof": {
     "id": "B-RF",
     "name": "管理棟 屋上",

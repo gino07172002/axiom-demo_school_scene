@@ -70,7 +70,7 @@ const mesh = (id) => {
 const planes = new Map();
 let faces = 0;
 for (const e of entities) {
-  const id = e.components?.["render.static_mesh"]?.mesh;
+  const id = e.components?.["render.static_mesh"]?.tags?.[0];
   if (!id) continue;
   const t = e.components["core.transform"];
   for (const { name, p } of mesh(id)) {

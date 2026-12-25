@@ -1,8 +1,9 @@
 """Makes docs/images from acceptance/out: cuts the engine's development bar off and writes JPEG.
 
-blender -b --factory-startup -P scripts/readme_images.py
+blender -b --factory-startup -P scripts/readme_images.py [-- NAME...]
 """
 import os
+import sys
 
 import bpy
 import numpy as np
@@ -30,9 +31,19 @@ PICTURES = {
     "principal-noon": ("shots/noon-principal-desk", 34),
     "health-noon": ("shots/noon-arrive-health", 34),
     "court-morning": ("shots/morning-court", 34),
+    "library-noon": ("shots/noon-library-tables", 34),
+    "music-noon": ("shots/noon-music-piano", 34),
+    "science-noon": ("shots/noon-science-benches", 34),
+    "kitchen-noon": ("shots/noon-kitchen-islands", 34),
+    "computer-noon": ("shots/noon-computer-rows", 34),
+    "radio-night": ("shots/night-radio-desk", 34),
+    "prep-noon": ("shots/noon-prep-bench", 34),
+    "film-night": ("shots/night-film-screen", 34),
     "prompt-door": ("live/prompt-door", 100),
 }
-for name, (source, cut) in PICTURES.items():
+only = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else PICTURES
+for name in only:
+    source, cut = PICTURES[name]
     image = bpy.data.images.load(os.path.join(ROOT, "acceptance", "out", source + ".png"))
     w, h = image.size
     pixels = np.empty(w * h * 4, np.float32)

@@ -13,6 +13,8 @@ const [MEN, WOMEN, SMALL, F2, F3, RF] = [22.5, 27, 49.5, 3.6, 7.2, 10.86];
 // Building B stands 32 m further north.
 const B = -32;
 const [HALL, OFFICE, HEAD, STAFF, SICK, WIDE] = [4.5, 18, 22.5, 27, 40.5, 49.5];
+// A view from inside a room of its upper floors, in the room's own metres.
+const upper = (name, floor, x, eye, target, fov) => ({ name, eye: [x + eye[0], floor + eye[1], B + eye[2]], target: [x + target[0], floor + target[1], B + target[2]], fov });
 const fixed = [
   { name: "facade-south", eye: [66, 7.5, 36], target: [28, 4.6, 0], fov: 50 },
   { name: "facade-near", eye: [15, 1.6, 15], target: [7, 6.6, 0], fov: 64 },
@@ -50,6 +52,30 @@ const fixed = [
   { name: "health-desk", eye: [SICK + 4.9, 1.6, B - 5.4], target: [SICK + 0.9, 0.95, B - 1.9], fov: 64 },
   { name: "wide-toilet", eye: [WIDE + 0.62, 1.6, B - 7.1], target: [WIDE + 1.9, 0.6, B - 4.9], fov: 70 },
   { name: "wide-kitchen", eye: [WIDE + 3.2, 1.6, B - 7.0], target: [WIDE + 3.95, 0.9, B - 2.4], fov: 64 },
+  { name: "admin-facade", eye: [40, 1.6, -13.2], target: [22, 6.2, B], fov: 64 },
+  { name: "admin-corridor", eye: [20.5, F2 + 1.55, B - 8.9], target: [4, F2 + 1.35, B - 8.75], fov: 60 },
+  upper("library-tables", F2, 4.5, [1.6, 1.6, -5.6], [7.4, 0.85, -2.2], 62),
+  upper("library-stacks", F2, 4.5, [7.5, 1.6, -5.9], [10.6, 1.1, -2.4], 62),
+  upper("library-counter", F2, 4.5, [5.2, 1.6, -4.7], [2.9, 0.95, -6.6], 62),
+  upper("radio-desk", F2, 18, [2.9, 1.6, -6.2], [1.4, 0.95, -3.2], 64),
+  upper("radio-studio", F2, 18, [3.9, 1.6, -2.9], [1.5, 0.85, -1.6], 66),
+  upper("kitchen-islands", F2, 31.5, [3.0, 1.65, -6.4], [8.2, 0.7, -2.4], 62),
+  upper("kitchen-china", F2, 31.5, [11.1, 1.6, -5.9], [13.2, 1.0, -2.2], 62),
+  upper("kitchen-near", F2, 31.5, [6.0, 1.5, -3.1], [4.7, 0.8, -4.7], 60),
+  upper("computer-rows", F2, 45, [8.3, 1.6, -5.9], [1.2, 1.0, -2.6], 62),
+  upper("computer-near", F2, 45, [5.3, 1.45, -3.1], [4.3, 0.85, -1.4], 60),
+  upper("science-benches", F3, 4.5, [2.8, 1.65, -6.4], [8.4, 0.75, -2.2], 62),
+  upper("science-near", F3, 4.5, [3.1, 1.45, -3.2], [4.4, 0.8, -1.6], 60),
+  upper("science-fume", F3, 4.5, [10.9, 1.6, -5.9], [13.2, 1.05, -3.2], 62),
+  upper("prep-bench", F3, 18, [1.3, 1.6, -5.9], [2.8, 0.95, -1.6], 64),
+  upper("prep-bones", F3, 18, [2.9, 1.55, -2.0], [4.0, 1.15, -4.4], 62),
+  upper("music-piano", F3, 22.5, [5.7, 1.6, -5.8], [2.2, 0.95, -4.2], 62),
+  upper("music-choir", F3, 22.5, [4.9, 1.6, -1.2], [10.4, 0.9, -4.2], 62),
+  upper("music-wall", F3, 22.5, [6.4, 1.6, -3.4], [4.4, 1.7, -7.4], 60),
+  upper("instruments-shelf", F3, 36, [1.4, 1.6, -4.4], [3.6, 1.0, -1.6], 64),
+  upper("instruments-basses", F3, 36, [2.7, 1.6, -3.9], [0.6, 0.9, -1.4], 64),
+  upper("film-screen", F3, 40.5, [9.0, 1.6, -3.5], [0.4, 1.5, -3.5], 60),
+  upper("film-seats", F3, 40.5, [2.6, 1.6, -1.2], [8.4, 0.6, -4.2], 62),
 ];
 const doors = [
   { name: "cubicle-near", eye: [WOMEN + 2.05, 1.55, -2.62], target: [WOMEN + 3.9, 0.55, -2.36], fov: 62, use: "A-1F/wc-women/cubicle-e3" },

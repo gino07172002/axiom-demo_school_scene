@@ -51,3 +51,5 @@ $env:SHOTS = 'random,classroom'; node acceptance/shots.mjs   # 24 個隨機視�
 blender -b --factory-startup -P acceptance/differ.py -- 圖A 圖B 差異.png
 blender -b --factory-startup -P acceptance/unseen.py -- content/campus
 ```
+
+`unseen.py` 的觀察點只涵蓋教室棟西端(寫它的時候校園只有那一段),上面的 6.5% 也是當時的數字。用在現在的整個校園,別處的面會被誤算成看不到,而且 10 分鐘跑不完。要再用,先補觀察點。

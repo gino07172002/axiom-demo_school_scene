@@ -1,4 +1,4 @@
-# Rebuilds the campus from its descriptions. -Kit also rebuilds the models in Blender (about 1.5 minutes);
+# Rebuilds the campus from its descriptions. -Kit also rebuilds the models in Blender (about 10 minutes);
 # -Kit -Only a,b rebuilds just those modules. Name plates the kit does not have yet are made without
 # being asked for. -Root builds the descriptions in another folder (acceptance/extend.ps1).
 param([switch]$Kit, [string[]]$Only = @(), [switch]$Release, [string]$Root = '')
@@ -27,6 +27,8 @@ try {
     if ($LASTEXITCODE) { throw "cargo failed ($LASTEXITCODE)" }
     $console = [Console]::OutputEncoding
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    # What the tool says about missing name plates is no failure, also where a caller redirects it.
+    $ErrorActionPreference = 'Continue'
     try {
         $said = @(& $tool $Root)
         if ($LASTEXITCODE -eq 3 -and -not ($said[-1] -split ',' | Where-Object { $_ -notlike 'sign.*' })) {
@@ -35,6 +37,6 @@ try {
             $said = @(& $tool $Root)
         }
         $said
-    } finally { [Console]::OutputEncoding = $console }
+    } finally { [Console]::OutputEncoding = $console; $ErrorActionPreference = 'Stop' }
     if ($LASTEXITCODE) { throw "school-build refused ($LASTEXITCODE)" }
 } finally { Pop-Location }

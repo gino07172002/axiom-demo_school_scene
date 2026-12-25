@@ -8,7 +8,22 @@ import os
 import bpy
 import numpy as np
 
-SURFACES = {}
+class Surfaces(dict):
+    """Made when the first model asks for them: a few models need a few of them, and all take half a minute."""
+
+    def __init__(self):
+        super().__init__()
+        self.recipes = {}
+
+    def __missing__(self, key):
+        make, scale, both = self.recipes[key]
+        self[key] = Surface(make(), scale)
+        if both:
+            self[key].material.use_backface_culling = False
+        return self[key]
+
+
+SURFACES = Surfaces()
 _noise = {}
 
 
@@ -127,7 +142,7 @@ def _plain(name, color, rough, metal=0.0, alpha=1.0, emission=0.0, double=False)
     return m
 
 
-def _wood_floor():
+def _wood_floor(name="floor.wood", rgb=(168, 122, 82)):
     """Strip flooring worn along the grain: boards 9 cm wide running along x."""
     n = 1024
     yy, xx = np.mgrid[0:n, 0:n] / n
@@ -145,8 +160,8 @@ def _wood_floor():
     streak = _unit(np.fft.ifft2(np.fft.fft2(grain) * np.exp(-(k[None, :] * 260) ** 2)).real)
     wear = noise(n, 11, 2, 4)
     v = 0.92 + 0.19 * (tone - 0.5) + 0.10 * (streak - 0.5) + 0.12 * (wear - 0.5)
-    base = _srgb(168, 122, 82) * (v * (1 - 0.30 * gap))[..., None]
-    return _textured("floor.wood", base, streak * 0.07 - gap * 0.6, 0.30 + 0.26 * wear + 0.2 * gap, 0, 1.0, 1)
+    base = _srgb(*rgb) * (v * (1 - 0.30 * gap))[..., None]
+    return _textured(name, base, streak * 0.07 - gap * 0.6, 0.30 + 0.26 * wear + 0.2 * gap, 0, 1.0, 1)
 
 
 def _figured_wood(name, rgb, rough, contrast, seed, n=1024, worn=0.0, rings=7):
@@ -238,6 +253,18 @@ def _mottled(name, rgb, contrast, rough, strength, seed, size=512, metal=0, firs
     a, b = noise(size, seed, first, 6), noise(size, seed + 1, 2, 3)
     v = 1 + contrast * (0.6 * (a - 0.5) + 0.8 * (b - 0.5))
     return _textured(name, _srgb(*rgb) * v[..., None], a, rough + 0.12 * (a - 0.5), metal, strength, 1)
+
+
+def _perforated():
+    """Board against echoes, 0.9 m wide: a hole every 56 mm. Finer ones would flicker, as the engine
+    has no mip levels (GAP: E-01)."""
+    n, step = 512, 32
+    yy, xx = np.mgrid[0:n, 0:n]
+    far = np.hypot(xx % step - step / 2 + 0.5, yy % step - step / 2 + 0.5)
+    hole = np.clip(5.5 - far, 0, 1)
+    joint = np.clip(1.5 - np.minimum(xx, n - 1 - xx), 0, 1)
+    v = (0.98 + 0.04 * (noise(n, 241, 24, 4) - 0.5)) * (1 - 0.55 * hole) * (1 - 0.35 * joint)
+    return _textured("panel.holes", _srgb(216, 203, 176) * v[..., None], -hole - joint, 0.85, 0, 0.6, 1)
 
 
 def _concrete_paint():
@@ -382,104 +409,112 @@ def picture(name, rgb, rough):
 
 
 def build():
-    def add(key, material, scale=1.0):
-        SURFACES[key] = Surface(material, scale)
+    def add(key, make, scale=1.0, both=False):
+        SURFACES.recipes[key] = (make, scale, both)
 
-    add("floor.wood", _wood_floor(), 0.5)
-    add("floor.vinyl", _vinyl(), 0.5)
-    add("ceiling.board", _ceiling_board(), 1 / 0.9)
-    add("plaster", _mottled("plaster", (234, 231, 222), 0.03, 0.82, 0.25, 71), 0.6)
-    add("wainscot", _mottled("wainscot", (176, 190, 176), 0.03, 0.55, 0.2, 73), 0.6)
-    add("concrete", _concrete_paint(), 1 / 1.8)
-    add("cement", _mottled("cement", (158, 154, 146), 0.12, 0.9, 0.9, 75), 0.5)
-    add("terrazzo", _mottled("terrazzo", (168, 163, 152), 0.22, 0.42, 0.4, 77, first=48), 0.8)
-    add("wood", _figured_wood("wood", (190, 150, 106), 0.42, 0.15, 201, 512, rings=4), 1.6)
-    add("wood.dark", _figured_wood("wood.dark", (122, 88, 60), 0.42, 0.17, 211, 512, rings=4), 1.6)
+    add("floor.wood", lambda: _wood_floor(), 0.5)
+    # Where no desks cover it: the darker one would colour the whole ceiling.
+    add("floor.pale", lambda: _wood_floor("floor.pale", (190, 170, 142)), 0.5)
+    add("floor.vinyl", lambda: _vinyl(), 0.5)
+    add("ceiling.board", lambda: _ceiling_board(), 1 / 0.9)
+    add("plaster", lambda: _mottled("plaster", (234, 231, 222), 0.03, 0.82, 0.25, 71), 0.6)
+    add("wainscot", lambda: _mottled("wainscot", (176, 190, 176), 0.03, 0.55, 0.2, 73), 0.6)
+    add("concrete", lambda: _concrete_paint(), 1 / 1.8)
+    add("cement", lambda: _mottled("cement", (158, 154, 146), 0.12, 0.9, 0.9, 75), 0.5)
+    add("terrazzo", lambda: _mottled("terrazzo", (168, 163, 152), 0.22, 0.42, 0.4, 77, first=48), 0.8)
+    add("wood", lambda: _figured_wood("wood", (190, 150, 106), 0.42, 0.15, 201, 512, rings=4), 1.6)
+    add("wood.dark", lambda: _figured_wood("wood.dark", (122, 88, 60), 0.42, 0.17, 211, 512, rings=4), 1.6)
     # Pale laminate: desks stand out from the floor.
-    add("desk", _figured_wood("desk", (222, 200, 160), 0.34, 0.14, 221, 1024, 1.0, rings=4), 1.5)
-    add("chair.back", _screwed_wood(), 1.0)
-    add("steel.tray", _tray(), 1.0)
-    add("steel.capped", _capped_steel(), 1.0)
-    add("ground.sand", _sand(), 0.25)
-    add("asphalt", _mottled("asphalt", (92, 91, 90), 0.3, 0.92, 2.4, 81, first=40), 0.5)
-    add("curtain", _mottled("curtain", (229, 219, 194), 0.03, 0.95, 0.2, 83, first=60), 1.0)
-    SURFACES["curtain"].material.use_backface_culling = False
-    add("alu", _mottled("alu", (196, 197, 196), 0.05, 0.4, 0.25, 101, 128, metal=0.6, first=12), 2.0)
-    add("steel", _mottled("steel", (158, 162, 164), 0.06, 0.3, 0.25, 103, 128, metal=0.55, first=12), 2.0)
-    add("steel.white", _mottled("steel.white", (226, 226, 219), 0.03, 0.45, 0.2, 105, 128, first=12), 2.0)
-    add("paint.door", _mottled("paint.door", (206, 198, 174), 0.04, 0.5, 0.25, 107, 128, first=12), 2.0)
-    add("paint.green", _mottled("paint.green", (84, 120, 107), 0.05, 0.5, 0.25, 109, 128, first=12), 2.0)
-    add("rubber", _mottled("rubber", (77, 72, 67), 0.1, 0.85, 0.5, 111, 128, first=12), 2.0)
-    add("chalkboard", _mottled("chalkboard", (58, 98, 80), 0.10, 0.72, 0.2, 85), 0.35)
-    add("felt", _mottled("felt", (104, 128, 98), 0.12, 0.96, 0.8, 87, first=60), 1.0)
-    add("paper", _mottled("paper", (237, 235, 225), 0.02, 0.9, 0.15, 113, 128, first=12), 2.0)
-    add("red", _mottled("red", (176, 38, 32), 0.05, 0.5, 0.2, 115, 128, first=12), 2.0)
-    add("black", _mottled("black", (44, 44, 47), 0.1, 0.5, 0.3, 117, 128, first=12), 2.0)
-    add("glass", _plain("glass", (0.78, 0.88, 0.88), 0.05, alpha=0.11))
-    add("glass.sky", _plain("glass.sky", (0.60, 0.70, 0.78), 0.05, alpha=0.4))
-    add("water", _mottled("water", (150, 170, 172), 0.05, 0.04, 0.05, 177, 64, first=2), 1.0)
-    add("grip", _mottled("grip", (104, 102, 96), 0.12, 0.8, 0.5, 179, 128, first=12), 2.0)
-    add("glass.frost", _plain("glass.frost", (0.88, 0.92, 0.91), 0.55, alpha=0.62))
-    add("tube.off", _plain("tube.off", (0.86, 0.87, 0.86), 0.3))
-    add("tube.on", _plain("tube.on", (1.0, 0.98, 0.93), 0.3, emission=9.0))
-    add("cloth.navy", _mottled("cloth.navy", (54, 66, 98), 0.12, 0.82, 0.8, 121, 256, first=48), 1.5)
-    add("cloth.red", _mottled("cloth.red", (142, 52, 48), 0.12, 0.85, 0.8, 123, 256, first=48), 1.5)
-    add("cloth.grey", _mottled("cloth.grey", (118, 122, 126), 0.12, 0.88, 0.8, 125, 256, first=48), 1.5)
-    add("bin.blue", _mottled("bin.blue", (62, 104, 150), 0.04, 0.5, 0.2, 127, 128, first=12), 2.0)
+    add("desk", lambda: _figured_wood("desk", (222, 200, 160), 0.34, 0.14, 221, 1024, 1.0, rings=4), 1.5)
+    add("chair.back", lambda: _screwed_wood(), 1.0)
+    add("steel.tray", lambda: _tray(), 1.0)
+    add("steel.capped", lambda: _capped_steel(), 1.0)
+    add("ground.sand", lambda: _sand(), 0.25)
+    add("asphalt", lambda: _mottled("asphalt", (92, 91, 90), 0.3, 0.92, 2.4, 81, first=40), 0.5)
+    add("curtain", lambda: _mottled("curtain", (229, 219, 194), 0.03, 0.95, 0.2, 83, first=60), 1.0, both=True)
+    add("alu", lambda: _mottled("alu", (196, 197, 196), 0.05, 0.4, 0.25, 101, 128, metal=0.6, first=12), 2.0)
+    add("steel", lambda: _mottled("steel", (158, 162, 164), 0.06, 0.3, 0.25, 103, 128, metal=0.55, first=12), 2.0)
+    add("steel.white", lambda: _mottled("steel.white", (226, 226, 219), 0.03, 0.45, 0.2, 105, 128, first=12), 2.0)
+    add("paint.door", lambda: _mottled("paint.door", (206, 198, 174), 0.04, 0.5, 0.25, 107, 128, first=12), 2.0)
+    add("paint.green", lambda: _mottled("paint.green", (84, 120, 107), 0.05, 0.5, 0.25, 109, 128, first=12), 2.0)
+    add("rubber", lambda: _mottled("rubber", (77, 72, 67), 0.1, 0.85, 0.5, 111, 128, first=12), 2.0)
+    add("chalkboard", lambda: _mottled("chalkboard", (58, 98, 80), 0.10, 0.72, 0.2, 85), 0.35)
+    add("felt", lambda: _mottled("felt", (104, 128, 98), 0.12, 0.96, 0.8, 87, first=60), 1.0)
+    add("paper", lambda: _mottled("paper", (237, 235, 225), 0.02, 0.9, 0.15, 113, 128, first=12), 2.0)
+    add("red", lambda: _mottled("red", (176, 38, 32), 0.05, 0.5, 0.2, 115, 128, first=12), 2.0)
+    add("black", lambda: _mottled("black", (44, 44, 47), 0.1, 0.5, 0.3, 117, 128, first=12), 2.0)
+    add("glass", lambda: _plain("glass", (0.78, 0.88, 0.88), 0.05, alpha=0.11))
+    add("glass.sky", lambda: _plain("glass.sky", (0.60, 0.70, 0.78), 0.05, alpha=0.4))
+    add("water", lambda: _mottled("water", (150, 170, 172), 0.05, 0.04, 0.05, 177, 64, first=2), 1.0)
+    add("grip", lambda: _mottled("grip", (104, 102, 96), 0.12, 0.8, 0.5, 179, 128, first=12), 2.0)
+    add("glass.frost", lambda: _plain("glass.frost", (0.88, 0.92, 0.91), 0.55, alpha=0.62))
+    add("tube.off", lambda: _plain("tube.off", (0.86, 0.87, 0.86), 0.3))
+    add("tube.on", lambda: _plain("tube.on", (1.0, 0.98, 0.93), 0.3, emission=9.0))
+    add("cloth.navy", lambda: _mottled("cloth.navy", (54, 66, 98), 0.12, 0.82, 0.8, 121, 256, first=48), 1.5)
+    add("cloth.red", lambda: _mottled("cloth.red", (142, 52, 48), 0.12, 0.85, 0.8, 123, 256, first=48), 1.5)
+    add("cloth.grey", lambda: _mottled("cloth.grey", (118, 122, 126), 0.12, 0.88, 0.8, 125, 256, first=48), 1.5)
+    add("bin.blue", lambda: _mottled("bin.blue", (62, 104, 150), 0.04, 0.5, 0.2, 127, 128, first=12), 2.0)
     # Toilets
-    add("tile.wall", _tiles("tile.wall", (232, 233, 228), 5, (196, 197, 192), 0.05, 0.12), 2.0)
-    add("tile.floor", _tiles("tile.floor", (142, 154, 160), 8, (124, 133, 137), 0.10, 0.30), 1.25)
-    add("ceramic", _mottled("ceramic", (234, 235, 231), 0.02, 0.22, 0.03, 145, 128, first=4), 1.0)
+    add("tile.wall", lambda: _tiles("tile.wall", (232, 233, 228), 5, (196, 197, 192), 0.05, 0.12), 2.0)
+    add("tile.floor", lambda: _tiles("tile.floor", (142, 154, 160), 8, (124, 133, 137), 0.10, 0.30), 1.25)
+    add("ceramic", lambda: _mottled("ceramic", (234, 235, 231), 0.02, 0.22, 0.03, 145, 128, first=4), 1.0)
     # Inside a bowl, where less light arrives than the engine believes.
-    add("ceramic.in", _mottled("ceramic.in", (208, 210, 207), 0.02, 0.22, 0.03, 181, 64, first=4), 1.0)
-    add("ceramic.deep", _mottled("ceramic.deep", (172, 176, 174), 0.03, 0.22, 0.03, 183, 64, first=4), 1.0)
-    add("seat", _mottled("seat", (230, 227, 217), 0.02, 0.32, 0.05, 167, 64, first=4))
-    add("mirror", _mottled("mirror", (219, 227, 224), 0.01, 0.02, 0.0, 169, 64, metal=1, first=2))
-    add("panel.men", _mottled("panel.men", (168, 188, 199), 0.03, 0.35, 0.15, 147, 128, first=8), 1.0)
-    add("panel.women", _mottled("panel.women", (222, 196, 186), 0.03, 0.35, 0.15, 149, 128, first=8), 1.0)
-    add("sign.men", _mottled("sign.men", (33, 76, 148), 0.03, 0.5, 0.05, 171, 64, first=4))
-    add("sign.women", _mottled("sign.women", (194, 56, 69), 0.03, 0.5, 0.05, 173, 64, first=4))
-    add("stone", _mottled("stone", (150, 153, 152), 0.16, 0.3, 0.1, 157, 256, first=48), 1.0)
-    add("lemon", _mottled("lemon", (237, 204, 56), 0.05, 0.55, 0.2, 175, 64, first=4))
+    add("ceramic.in", lambda: _mottled("ceramic.in", (208, 210, 207), 0.02, 0.22, 0.03, 181, 64, first=4), 1.0)
+    add("ceramic.deep", lambda: _mottled("ceramic.deep", (172, 176, 174), 0.03, 0.22, 0.03, 183, 64, first=4), 1.0)
+    add("seat", lambda: _mottled("seat", (230, 227, 217), 0.02, 0.32, 0.05, 167, 64, first=4))
+    add("mirror", lambda: _mottled("mirror", (219, 227, 224), 0.01, 0.02, 0.0, 169, 64, metal=1, first=2))
+    add("panel.men", lambda: _mottled("panel.men", (168, 188, 199), 0.03, 0.35, 0.15, 147, 128, first=8), 1.0)
+    add("panel.women", lambda: _mottled("panel.women", (222, 196, 186), 0.03, 0.35, 0.15, 149, 128, first=8), 1.0)
+    add("sign.men", lambda: _mottled("sign.men", (33, 76, 148), 0.03, 0.5, 0.05, 171, 64, first=4))
+    add("sign.women", lambda: _mottled("sign.women", (194, 56, 69), 0.03, 0.5, 0.05, 173, 64, first=4))
+    add("stone", lambda: _mottled("stone", (150, 153, 152), 0.16, 0.3, 0.1, 157, 256, first=48), 1.0)
+    add("lemon", lambda: _mottled("lemon", (237, 204, 56), 0.05, 0.55, 0.2, 175, 64, first=4))
     # The administration building
-    add("steel.desk", _mottled("steel.desk", (178, 182, 176), 0.04, 0.5, 0.2, 185, 128, first=12), 2.0)
-    add("brass", _mottled("brass", (190, 152, 84), 0.08, 0.28, 0.1, 187, 64, metal=0.85, first=4))
-    add("leather", _mottled("leather", (66, 43, 33), 0.16, 0.42, 0.5, 189, 256, first=40), 1.5)
-    add("leather.green", _mottled("leather.green", (78, 108, 92), 0.08, 0.45, 0.4, 191, 128, first=24), 1.5)
-    add("carpet", _mottled("carpet", (100, 72, 69), 0.16, 0.97, 0.9, 193, 512, first=80), 0.8)
-    add("cloth.white", _mottled("cloth.white", (232, 233, 230), 0.03, 0.9, 0.5, 195, 128, first=16), 1.5)
-    add("quilt.blue", _mottled("quilt.blue", (146, 172, 196), 0.07, 0.92, 0.6, 197, 128, first=16), 1.5)
-    add("quilt.pink", _mottled("quilt.pink", (220, 184, 186), 0.06, 0.92, 0.6, 199, 128, first=16), 1.5)
-    add("curtain.pale", _mottled("curtain.pale", (212, 226, 216), 0.03, 0.95, 0.2, 203, 128, first=24), 1.0)
-    add("curtain.gold", _mottled("curtain.gold", (158, 130, 84), 0.08, 0.85, 0.4, 205, 256, first=40), 1.0)
-    add("flag", _mottled("flag", (38, 78, 116), 0.05, 0.75, 0.2, 207, 128, first=16), 1.0)
-    add("leaf", _mottled("leaf", (62, 98, 52), 0.25, 0.5, 0.2, 209, 64, first=6), 1.0)
-    for key in ("curtain.pale", "curtain.gold", "flag", "leaf", "quilt.blue"):
-        SURFACES[key].material.use_backface_culling = False
-    add("wood.red", _figured_wood("wood.red", (112, 68, 49), 0.36, 0.16, 213, 512, rings=4), 1.6)
-    add("tile.porch", _tiles("tile.porch", (150, 137, 125), 7, (134, 125, 115), 0.12, 0.55), 0.95)
-    add("tile.sage", _tiles("tile.sage", (150, 178, 160), 5, (186, 194, 186), 0.07, 0.14), 2.0)
+    add("steel.desk", lambda: _mottled("steel.desk", (178, 182, 176), 0.04, 0.5, 0.2, 185, 128, first=12), 2.0)
+    add("brass", lambda: _mottled("brass", (190, 152, 84), 0.08, 0.28, 0.1, 187, 64, metal=0.85, first=4))
+    add("leather", lambda: _mottled("leather", (66, 43, 33), 0.16, 0.42, 0.5, 189, 256, first=40), 1.5)
+    add("leather.green", lambda: _mottled("leather.green", (78, 108, 92), 0.08, 0.45, 0.4, 191, 128, first=24), 1.5)
+    add("carpet", lambda: _mottled("carpet", (100, 72, 69), 0.16, 0.97, 0.9, 193, 512, first=80), 0.8)
+    add("carpet.grey", lambda: _mottled("carpet.grey", (112, 116, 122), 0.16, 0.97, 0.9, 229, 512, first=80), 0.8)
+    add("worktop", lambda: _mottled("worktop", (52, 55, 58), 0.08, 0.34, 0.15, 231, 128, first=24), 1.0)
+    add("panel.holes", _perforated, 1 / 0.9)
+    add("panel.cloth", lambda: _mottled("panel.cloth", (150, 138, 122), 0.1, 0.95, 0.8, 239, 256, first=60), 1.5)
+    add("bone", lambda: _mottled("bone", (222, 210, 182), 0.06, 0.6, 0.2, 243, 64, first=6))
+    add("lacquer", lambda: _mottled("lacquer", (20, 20, 22), 0.02, 0.09, 0.02, 233, 64, first=4))
+    add("curtain.black", lambda: _mottled("curtain.black", (46, 46, 52), 0.08, 0.95, 0.4, 235, 128, first=24), 1.0, both=True)
+    add("curtain.wine", lambda: _mottled("curtain.wine", (112, 44, 52), 0.08, 0.9, 0.4, 237, 128, first=24), 1.0, both=True)
+    add("cloth.white", lambda: _mottled("cloth.white", (232, 233, 230), 0.03, 0.9, 0.5, 195, 128, first=16), 1.5)
+    add("quilt.blue", lambda: _mottled("quilt.blue", (146, 172, 196), 0.07, 0.92, 0.6, 197, 128, first=16), 1.5, both=True)
+    add("quilt.pink", lambda: _mottled("quilt.pink", (220, 184, 186), 0.06, 0.92, 0.6, 199, 128, first=16), 1.5)
+    add("curtain.pale", lambda: _mottled("curtain.pale", (212, 226, 216), 0.03, 0.95, 0.2, 203, 128, first=24), 1.0, both=True)
+    add("curtain.gold", lambda: _mottled("curtain.gold", (158, 130, 84), 0.08, 0.85, 0.4, 205, 256, first=40), 1.0, both=True)
+    add("flag", lambda: _mottled("flag", (38, 78, 116), 0.05, 0.75, 0.2, 207, 128, first=16), 1.0, both=True)
+    add("leaf", lambda: _mottled("leaf", (62, 98, 52), 0.25, 0.5, 0.2, 209, 64, first=6), 1.0, both=True)
+    add("wood.red", lambda: _figured_wood("wood.red", (112, 68, 49), 0.36, 0.16, 213, 512, rings=4), 1.6)
+    add("tile.porch", lambda: _tiles("tile.porch", (150, 137, 125), 7, (134, 125, 115), 0.12, 0.55), 0.95)
+    add("tile.sage", lambda: _tiles("tile.sage", (150, 178, 160), 5, (186, 194, 186), 0.07, 0.14), 2.0)
     # Outside
-    add("hedge", _mottled("hedge", (62, 84, 44), 0.95, 0.92, 4.0, 221, 256, first=24), 1.0)
-    add("twigs", _twigs("twigs", (66, 90, 46)))
-    add("lawn", _mottled("lawn", (104, 116, 66), 0.4, 0.95, 2.0, 223, 512, first=64), 0.4)
-    add("bark", _mottled("bark", (92, 78, 64), 0.4, 0.92, 2.0, 225, 128, first=12), 1.0)
-    add("rock", _mottled("rock", (132, 130, 124), 0.35, 0.85, 1.6, 227, 256, first=8), 0.6)
-    add("stain", _stain())
-    add("wire", _wire("wire", 32, 0.9), 1 / 0.07)
+    add("hedge", lambda: _mottled("hedge", (62, 84, 44), 0.95, 0.92, 4.0, 221, 256, first=24), 1.0)
+    add("twigs", lambda: _twigs("twigs", (66, 90, 46)))
+    add("lawn", lambda: _mottled("lawn", (104, 116, 66), 0.4, 0.95, 2.0, 223, 512, first=64), 0.4)
+    add("bark", lambda: _mottled("bark", (92, 78, 64), 0.4, 0.92, 2.0, 225, 128, first=12), 1.0)
+    add("rock", lambda: _mottled("rock", (132, 130, 124), 0.35, 0.85, 1.6, 227, 256, first=8), 0.6)
+    add("stain", lambda: _stain())
+    add("wire", lambda: _wire("wire", 32, 0.9), 1 / 0.07)
     # Twice as wide and fainter: from afar it still looks like a fence, and does not flicker.
-    add("wire.far", _wire("wire.far", 16, 0.4), 1 / 0.07 / 2)
-    add("tank", _mottled("tank", (214, 210, 194), 0.06, 0.55, 0.3, 159, 256), 0.5)
-    add("roof.coat", _mottled("roof.coat", (128, 141, 134), 0.14, 0.8, 0.7, 161), 0.4)
-    add("cardboard", _mottled("cardboard", (186, 150, 108), 0.07, 0.85, 0.4, 163, 256, first=24), 1.0)
-    add("globe", _mottled("globe", (92, 136, 164), 0.5, 0.35, 0.1, 165, 128, first=3), 1.0)
+    add("wire.far", lambda: _wire("wire.far", 16, 0.4), 1 / 0.07 / 2)
+    add("tank", lambda: _mottled("tank", (214, 210, 194), 0.06, 0.55, 0.3, 159, 256), 0.5)
+    add("roof.coat", lambda: _mottled("roof.coat", (128, 141, 134), 0.14, 0.8, 0.7, 161), 0.4)
+    add("cardboard", lambda: _mottled("cardboard", (186, 150, 108), 0.07, 0.85, 0.4, 163, 256, first=24), 1.0)
+    add("globe", lambda: _mottled("globe", (92, 136, 164), 0.5, 0.35, 0.1, 165, 128, first=3), 1.0)
     textures = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "textures")
     # Beyond the wall around the plot, too far away for a relief.
-    add("far", _cut_out("far", os.path.join(textures, "far.png"), 0.95))
-    add("far.field", _plain("far.field", (0.45, 0.47, 0.36), 1.0))
-    add("far.hill", _mottled("far.hill", (74, 98, 78), 0.42, 1.0, 0, 131, 256, first=14))
-    add("far.hill.b", _mottled("far.hill.b", (92, 112, 106), 0.2, 1.0, 0, 133, 256, first=14))
-    add("prints", picture("prints", load(os.path.join(textures, "prints.png")), 0.82))
-    add("office", picture("office", load(os.path.join(textures, "office.png")), 0.7))
-    add("board", picture("board", load(os.path.join(textures, "board.png")), 0.7))
+    add("far", lambda: _cut_out("far", os.path.join(textures, "far.png"), 0.95))
+    add("far.field", lambda: _plain("far.field", (0.45, 0.47, 0.36), 1.0))
+    add("far.hill", lambda: _mottled("far.hill", (74, 98, 78), 0.42, 1.0, 0, 131, 256, first=14))
+    add("far.hill.b", lambda: _mottled("far.hill.b", (92, 112, 106), 0.2, 1.0, 0, 133, 256, first=14))
+    add("prints", lambda: picture("prints", load(os.path.join(textures, "prints.png")), 0.82))
+    add("office", lambda: picture("office", load(os.path.join(textures, "office.png")), 0.7))
+    add("special", lambda: picture("special", load(os.path.join(textures, "special.png")), 0.7))
+    add("board", lambda: picture("board", load(os.path.join(textures, "board.png")), 0.7))
     return SURFACES

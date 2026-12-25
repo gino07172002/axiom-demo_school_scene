@@ -9,7 +9,7 @@ use school_schema::{
     distance, Area, Collider, Daylight, Distant, Interact, Lamp, LampGroup, Look, Place, Pose, Probe, ProbeKind, Shot,
     Site, Use, CAMERA, CAPABILITY, INTERACT, PROBE, SITE, STEPS, SUN, SYSTEM,
 };
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The outer faces of a building, in metres north of its inner south wall.
@@ -187,7 +187,8 @@ impl<'a> Composer<'a> {
         let module = module.with_context(|| format!("the kit has no module {mesh}"))?;
         self.placed.push((id.to_owned(), mesh.to_owned()));
         self.site.bounds.insert(mesh.to_owned(), [module.min, module.max]);
-        Ok(json!({"mesh": mesh, "cast_shadow": shadow}))
+        // Its file may become one of several modules (bundle.rs); the tag stays.
+        Ok(json!({"mesh": mesh, "cast_shadow": shadow, "tags": [mesh]}))
     }
 
     /// A module with its colliders.
@@ -699,10 +700,6 @@ impl<'a> Composer<'a> {
             "core.transform": {"position": eye},
             "render.camera": {"projection": {"kind": "perspective", "fov_degrees": 60},
                 "near": 0.05, "far": 400, "viewport": [0, 0, 1, 1], "active": true}}))?;
-        let mut library = Map::new();
-        for mesh in self.site.bounds.keys() {
-            library.insert(mesh.clone(), json!({"path": source.kit.modules[mesh].path}));
-        }
         let capabilities = json!({"audio": 1, "core": 1, "render": 1, CAPABILITY: 1});
         let world = json!({
             "schema_version": 2,
@@ -715,7 +712,7 @@ impl<'a> Composer<'a> {
                 "input.bindings": bindings(),
                 "render.settings": {"accent": [1, 1, 1], "shadow_extent": 40, "shadow_follow_camera": true},
                 "render.environment": self.site.times[0].environment,
-                "render.mesh_library": {"meshes": library},
+                "render.mesh_library": {"meshes": {}},
                 SITE: self.site,
             },
             "entities": self.entities,

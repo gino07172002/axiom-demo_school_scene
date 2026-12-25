@@ -60,7 +60,7 @@ export class Walk {
 export const lamps = [1, 2, 3].flatMap((n) => {
   const rooms = [1, 2, 3, 4].map((k) => `${n}-${k}`);
   return [...rooms, "corridor", n === 3 ? "council" : "store", "wc-men", "wc-women"].map((id) => `A-${n}F/${id}`);
-}).concat("A-RF/corridor", ["corridor", "entrance", "health", "office", "principal", "staff", "wide"].map((id) => `B-1F/${id}`), "B-RF/corridor");
+}).concat("A-RF/corridor", ["corridor", "entrance", "health", "office", "principal", "staff", "wide"].map((id) => `B-1F/${id}`), ["art", "broadcast", "computer", "corridor", "homeec", "library"].map((id) => `B-2F/${id}`), ["corridor", "film", "music", "music-prep", "science", "science-prep"].map((id) => `B-3F/${id}`), "B-RF/corridor");
 
 /** From the ground floor's corridor of a building over all its stairs and out on the roof.
  * `stairs` is the id of their room and `x` where it begins; the building's front stands at `z`. */

@@ -1,0 +1,14 @@
+{
+  "id": "B-3F",
+  "name": "管理棟 3階",
+  "bays": [
+    { "id": "stair", "room": "stair" },
+    { "id": "science", "room": "science" },
+    { "id": "science-prep", "room": "science-prep" },
+    { "id": "music", "room": "music" },
+    { "id": "music-prep", "room": "music-prep" },
+    { "id": "film", "room": "film" },
+    { "id": "stair-east", "room": "stair" }
+  ],
+  "corridor": { "0": "exit", "6": "hydrant", "12": "exit" }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "B-2F",
+  "name": "管理棟 2階",
+  "bays": [
+    { "id": "stair", "room": "stair" },
+    { "id": "library", "room": "library" },
+    { "id": "broadcast", "room": "broadcast" },
+    { "id": "art", "room": "art" },
+    { "id": "homeec", "room": "homeec" },
+    { "id": "computer", "room": "computer" },
+    { "id": "stair-east", "room": "stair" }
+  ],
+  "corridor": { "0": "exit", "6": "hydrant", "12": "exit" }
+}

@@ -18,13 +18,14 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import surfaces  # noqa: E402
 from parts import (  # noqa: E402
-    BACK, BAY, CEILING, CORRIDOR_CEILING, DEPTH, END, INTO_FACADE, MODULES, OPENING, STOREY, WALL, letters, module, outer_wall, plate, wall_clock, window,
+    BACK, BAY, CEILING, CORRIDOR_CEILING, DEPTH, END, INTO_FACADE, MODULES, OPENING, STOREY, WALL, blackboard, letters, module, outer_wall, plate, wall_clock, window,
 )
 from shapes import Module, lettering  # noqa: E402
 import admin  # noqa: E402,F401
 import court  # noqa: E402,F401
 import office  # noqa: E402,F401
 import roof  # noqa: E402,F401
+import special  # noqa: E402,F401
 import wc  # noqa: E402,F401
 
 # Where the eyes of anybody are who sees the inside of a classroom, also from the corridor and
@@ -414,31 +415,6 @@ def curtains(m):
         m.slab(middle - (x1 - x0) * 0.19 - 0.01, y - 0.045, 1.29, middle + (x1 - x0) * 0.19 + 0.01, y + 0.045, 1.35, "curtain", 0.02)
 
 
-def blackboard(m, w, used):
-    """On the west wall, whose face is at x = `w`, with a speaker and a clock above it. `used`:
-    with the last lesson on it."""
-    y0, y1, z0, z1 = 1.75, 5.65, 0.92, 2.12
-    x = w + 0.03
-    if used:
-        m._face("board", [(x, y0, z0), (x, y1, z0), (x, y1, z1), (x, y0, z1)], [(0, 0), (1, 0), (1, 1), (0, 1)])
-    else:
-        m.box(w, y0, z0, x, y1, z1, "chalkboard", "west")
-    for a in ((y0 - 0.05, z0 - 0.05, y1 + 0.05, z0), (y0 - 0.05, z1, y1 + 0.05, z1 + 0.05)):
-        m.box(w, a[0], a[1], w + 0.05, a[2], a[3], "wood", "west")
-    for y in (y0 - 0.05, y1):
-        m.box(w, y, z0, w + 0.05, y + 0.05, z1, "wood", "west top bottom", turn=True)
-    m.box(w, y0, z0 - 0.1, w + 0.12, y1, z0 - 0.085, "alu", "west")
-    m.box(w + 0.112, y0, z0 - 0.085, w + 0.12, y1, z0 - 0.065, "alu")
-    for i, y in enumerate((2.3, 2.42, 2.55, 5.1)):
-        m.box(w + 0.06, y, z0 - 0.085, w + 0.072, y + 0.07, z0 - 0.073, "red" if i == 1 else "paper", "bottom")
-    for y in (4.4, 2.75):
-        m.slab(w + 0.025, y, z0 - 0.085, w + 0.1, y + 0.16, z0 - 0.045, "felt", 0.012, edge="cloth.navy")
-    # speaker and clock
-    m.slab(w - 0.05, 3.3, 2.38, w + 0.16, 3.75, 2.68, "wood.dark", 0.015)
-    m.print("speaker", (w + 0.162, 3.525, 2.42), 0.37, "east", 0.22)
-    wall_clock(m, w, 4.35, 2.52)
-
-
 def shelf(m, x0, y, z, pick):
     """What somebody left in a compartment 0.4 m wide, open to the west."""
     what = pick.random()
@@ -700,14 +676,11 @@ def art_fit():
     m.cone((4.68, 0.31, z), 0.32, 0.12, "plaster", 20)
     m.cone((5.08, 0.31, z), 0.26, 0.14, "plaster", 4)
     m.ball((5.5, 0.31, z + 0.115), 0.115, "plaster")
-    # studies on the wall above the sinks
-    for i in range(5):
-        x, y, z = ROOM - 0.08, 0.72 + 0.7 * i, 1.5
-        m.box(x - 0.02, y, z, x, y + 0.55, z + 0.42, "wood", "east")
-        m.box(x - 0.022, y + 0.025, z + 0.025, x - 0.02, y + 0.525, z + 0.395, "paper", "east")
-        lo = y + 0.07 + 0.05 * (i % 3)
-        m.box(x - 0.024, lo, z + 0.07, x - 0.022, y + 0.3, z + 0.2 + 0.03 * i, ("red", "felt", "chalkboard", "wood.dark", "wainscot")[i], "east")
-        m.box(x - 0.026, y + 0.26, z + 0.12, x - 0.024, y + 0.45, z + 0.34 - 0.02 * i, ("wainscot", "desk", "red", "felt", "black")[i], "east")
+    # pictures by pupils on the wall above the sinks
+    for i in range(8):
+        x, y = ROOM - 0.08, 0.9 + 0.47 * i
+        m.box(x - 0.02, y - 0.215, 1.46, x, y + 0.215, 2.02, "wood", "east")
+        m.print(f"art.{i}", (x - 0.0225, y, 1.485), 0.39, "west", 0.51)
     # easels
     for x, y, key in ((1.55, 3.0, "paper"), (1.5, 4.15, "desk")):
         easel(m, x, y, key)

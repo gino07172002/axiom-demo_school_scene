@@ -49,7 +49,7 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 ## 加一種房間
 
-複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/`:校舍與教室在 `kit.py`,廁所在 `wc.py`,一格寬的小房間在 `office.py`,屋頂設施在 `roof.py`,管理棟一樓在 `admin.py`,中庭植栽在 `court.py`;每個 `@module` 函式產生一個 GLB。新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
+複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/`:校舍與教室在 `kit.py`,廁所在 `wc.py`,一格寬的小房間在 `office.py`,屋頂設施在 `roof.py`,管理棟一樓在 `admin.py`,二、三樓的特別教室在 `special.py`,中庭植栽在 `court.py`;每個 `@module` 函式產生一個 GLB。新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
 
 房型還有幾個選填欄位:
 
@@ -57,6 +57,8 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 - 模型的 `far`:離房間 4 m 以上(可用 `reach` 改)時換成的低面數替身,例如 `{ "mesh": "classroom.desks", "far": "classroom.desks.far" }`。
 - 平開門(`swing`)的 `"both_ways": true`:永遠往使用者的反方向開。沒有寫的話只往 `degrees` 的方向開,有人擋住時會等他退開。
 - 模型名稱裡的 `{level}` 會換成樓層的數字。
+
+牆上要貼的紙、螢幕畫面、招牌都在圖集裡:`textures/src/` 的 `make.mjs`(教室)、`office.mjs`(行政)、`special.mjs`(特別教室)。加一塊之後跑 `node textures/src/make.mjs special`,模型裡用 `m.print(名稱, ...)` 貼上。
 
 只想換模型的樣子,改 `blender/` 裡同名的函式,或直接換掉 `content/campus/mesh` 的 GLB:所有同型房間會一起變。減面的做法見 [TRIANGLES.md](TRIANGLES.md)。
 

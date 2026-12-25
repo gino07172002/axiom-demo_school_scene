@@ -10,7 +10,7 @@ fs.mkdirSync(dir, { recursive: true });
 // From the ground floor to the roof, on foot.
 climb("A", 3).save(dir, "stairs");
 climb("A", 3, "stair-east", 54).save(dir, "stairs-east");
-climb("B", 1, "stair", 0, -32).save(dir, "stairs-b");
+climb("B", 3, "stair", 0, -32).save(dir, "stairs-b");
 
 // A closed door stops the player; opened, it lets them into the classroom.
 new Walk()
@@ -148,3 +148,26 @@ for (const [id, x, door, inside, deep] of [
     .check("/feet/2", "gt", B + deep);
 }
 staff.save(dir, "staff-rooms");
+
+// The special classrooms above, one walk for each floor: how far south the way between the furniture goes.
+for (const [n, rooms] of [
+  [2, [["library", 4.5, "door-front", 1.0, -1.0], ["broadcast", 18, "door", 3.8, -1.0], ["art", 22.5, "door-front", 1.0, -1.0], ["homeec", 31.5, "door-front", 3.0, -1.0], ["computer", 45, "door-front", 2.2, -1.0]]],
+  [3, [["science", 4.5, "door-front", 2.9, -1.0], ["science-prep", 18, "door", 1.43, -1.6], ["music", 22.5, "door-front", 1.0, -1.0], ["music-prep", 36, "door", 1.6, -2.2], ["film", 40.5, "door-front", 2.5, -1.0]]],
+]) {
+  const up = 3.6 * (n - 1);
+  const walk = new Walk();
+  for (const [id, x, door, inside, deep] of rooms) {
+    walk
+      .call("place", { at: [x + 0.88, up, B - 8.8], yaw: 180, pitch: 0 })
+      .wait(10)
+      .check("/focus", "eq", `B-${n}F/${id}/${door}`)
+      .use()
+      .wait(110)
+      .ahead(80)
+      .check("/area", "eq", `B-${n}F/${id}`)
+      .call("place", { at: [x + inside, up, B - 6.6], yaw: 180, pitch: 0 })
+      .ahead(420)
+      .check("/feet/2", "gt", B + deep);
+  }
+  walk.save(dir, `special-${n}f`);
+}

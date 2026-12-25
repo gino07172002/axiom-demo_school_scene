@@ -37,7 +37,7 @@ pub struct Site {
     pub lamp_budget: usize,
     /// The same for the light of windows.
     pub daylight_budget: usize,
-    /// The corners of the box around each mesh, in its own space.
+    /// The corners of the box around each module, in its own space.
     pub bounds: BTreeMap<String, [[f32; 3]; 2]>,
 }
 

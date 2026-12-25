@@ -7,6 +7,7 @@
 //! Exits with 1 and writes nothing when something is wrong with the descriptions; with 3 when all
 //! that is wrong are modules the kit does not have, which are then named on standard output for
 //! scripts/build.ps1 to make.
+mod bundle;
 mod check;
 mod compose;
 mod describe;
@@ -29,10 +30,12 @@ fn main() -> Result<()> {
         std::process::exit(3);
     }
     refuse(&problems);
-    let built = compose::compose(&source, &mut problems)?;
+    let mut built = compose::compose(&source, &mut problems)?;
     refuse(&problems);
-    let report = report::report(&source, &built, &pack, &mut problems)?;
+    let bundles = bundle::plan(&source.kit, &built, &pack)?;
+    let report = report::report(&source, &built, &bundles, &mut problems)?;
     refuse(&problems);
+    bundle::write(&bundles, &source.kit, &mut built.world, &pack)?;
     copy_audio(&source, &root, &pack)?;
     let write = |name: &str, value: &serde_json::Value| -> Result<()> {
         let path = pack.join(name);
