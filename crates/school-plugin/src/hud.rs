@@ -1,5 +1,5 @@
 //! The HUD: the title menu, the tour's captions, the prompt of what can be used, the pause menu.
-use crate::play::{Mode, Play};
+use crate::play::{Mode, Play, Quality};
 use axiom_core::gameplay::RuntimeCommand;
 use axiom_runtime::{
     marks::Painter,
@@ -27,6 +27,7 @@ Window #root "" pointer_events=none:
         Button #walk "自由移動" w=250 h=46 font=17 radius=2 bg=#ffffff18 border=#ffffffd0 color=#ffffff pointer_events=auto -> walk
         Button #tour "導覽模式" w=250 h=46 font=17 radius=2 bg=#ffffff18 border=#ffffffd0 color=#ffffff pointer_events=auto -> tour
         Button #clock @clock w=250 h=46 font=17 radius=2 bg=#ffffff18 border=#ffffffd0 color=#ffffff pointer_events=auto -> time
+        Button #quality @quality w=250 h=46 font=17 radius=2 bg=#ffffff18 border=#ffffffd0 color=#ffffff pointer_events=auto -> quality
         Button #exit "離開" w=250 h=46 font=17 radius=2 bg=#ffffff18 border=#ffffffd0 color=#ffffff pointer_events=auto -> exit
       Text @place anchor=bottom-right offset=-40,-32 font=15 color=#ffffffd8
     Stack #guide fill visible=@guide:
@@ -83,6 +84,7 @@ impl Hud for Play {
         values.text("school", &self.site.title);
         let hour = &self.site.times[self.time].name;
         values.text("clock", format_args!("時段：{hour}"));
+        values.text("quality", if self.quality == Quality::High { "畫質：高" } else { "畫質：低" });
         values.text("hour", hour);
         values.text("place", &self.site.tour[self.shot].name);
         let (page, pages) = (self.shot + 1, self.site.tour.len());
@@ -121,6 +123,10 @@ impl Hud for Play {
         match command.name.as_str() {
             mode @ ("walk" | "tour" | "title") => call("mode", json!({"mode": mode})),
             "time" => call("time", json!({})),
+            "quality" => {
+                let level = if self.quality == Quality::High { Quality::Low } else { Quality::High };
+                call("quality", json!({"level": level}))
+            }
             "next" => call("tour", json!({"step": 1})),
             "back" => call("tour", json!({"step": -1})),
             "resume" => Some(Action::Resume),

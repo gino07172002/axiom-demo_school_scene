@@ -23,7 +23,7 @@
 
 已知問題:
 
-- 效能還沒達標。在 GeForce MX150、1805×950 下,開發版約 10–25 FPS;目標是每格 33 ms 以內。
+- 效能還沒達標。在 GeForce MX150、1805×950 下,開發版約 10–25 FPS;目標是每格 33 ms 以內。這是筆電 GPU 過熱降頻時的數字,全速下的還沒量到。標題畫面可切到低畫質(關閉環境光遮蔽、燈光減半)。
 - 燈光會穿牆(引擎還沒有局部光的陰影),目前只讓同一層樓的燈發光來遮掩。
 - 白天教室的天花板偏棕,門框上有鋸齒狀的陰影。
 
@@ -53,6 +53,8 @@ scripts/build.ps1 -Kit         # Blender 模組與世界(約 20 秒)
 cargo run -p school-app        # 開始玩
 scripts/verify.ps1             # 不開視窗,自動走一遍樓梯、門、開關、後門
 scripts/shots.ps1              # 固定機位截圖
+acceptance/live.ps1            # 操作真實視窗並截圖
+acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 ```
 
 `content/campus`、`audio/*.wav` 都由腳本產生,不進版控。

@@ -5,14 +5,16 @@
 **做到哪**:M1 的東西都在,而且能玩:兩層校舍西段(4 間教室、走廊、樓梯、後門)、無縫單一世界、標題/導覽/自由移動、門與電燈開關、早晨與夜晚、音樂與音效。
 
 **驗證過**(指令與結果):
-- `cargo test --workspace`:4/4。單元測試抓到走不上 16 cm 教壇,已修(`walk.rs`,靠膠囊圓底爬,不用 rapier 的 autostep)。
+- `cargo test --workspace`:5/5。單元測試抓到走不上 16 cm 教壇,已修(`walk.rs`,靠膠囊圓底爬,不用 rapier 的 autostep)。
 - `scripts/verify.ps1`:door、stairs、switch、yard 4/4。
 - `acceptance/live.ps1`:真實視窗的標題、導覽、開門與開關燈提示、暗房。抓到兩個只有實機才看得到的問題,已修:提示沒有白框(U-01)、HUD 編譯失敗時整個停用但腳本照樣回報成功。
 - `scripts/shots.ps1`:10 機位 × 2 時段,全部看過。
 
-**還沒驗證**:有效條件下的 GPU 時間(C-1)、顯存、聲音實際聽感、不帶參數直接執行 `school.exe`、手按 Esc 與 T。實機約 10–25 FPS,**未達標**;單 SSAO 就 14 ms(E-16)。M1 的對抗自審也還沒做,所以 M1 **還沒結案**。
+**還沒驗證**:有效條件下的 GPU 時間(C-1)、顯存、聲音實際聽感、不帶參數直接執行 `school.exe`、手按 Esc 與 T。實機約 10–25 FPS,**未達標**,但樣本全部無效:`perf.ps1` 跑了 12 組加 4 組冷卻後的單組,時脈都只有 139–1063 MHz(旗標 0x20),等 3 分鐘也降不到 60°C。對抗自審只跑了第一輪(找到掉出地圖無法救回,已修),所以 M1 **還沒結案**。
 
-**下一步**:量 GPU → 降成本 → 自審 → 計畫補記 → M2。
+**新增**:低畫質設定(`school.quality`,標題選單可切;關 SSAO、燈光減半)。實測 SSAO 確實關閉。
+
+**下一步**:機器冷的時候跑 `acceptance/perf.ps1 -CoolTo 60 -Times night -Levels high -Only classroom` → 自審第二輪 → 計畫補記 → M2。
 
 **踩過的坑**:
 - 只用 `cargo build --workspace`;`-p` 的 feature 不同,會重編整個引擎(約 25 分鐘)。

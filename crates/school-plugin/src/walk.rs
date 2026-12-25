@@ -19,6 +19,8 @@ const LOOK_PER_COUNT: f32 = 0.0022;
 /// Radians per second at full deflection of a stick or an arrow key.
 const LOOK_RATE: f32 = 2.2;
 const STRIDE: f32 = 0.78;
+/// Whoever is this far down fell out of the site and starts again.
+const LOST: f32 = -20.0;
 
 pub struct Input {
     pub forward: f32,
@@ -33,6 +35,7 @@ pub struct Walker {
     query: QueryPipeline,
     controller: KinematicCharacterController,
     me: ColliderHandle,
+    start: Pose,
     /// Middle of the capsule.
     position: Vec3,
     velocity: Vec3,
@@ -80,6 +83,7 @@ impl Walker {
                 ..Default::default()
             },
             me,
+            start,
             position: Vec3::ZERO,
             velocity: Vec3::ZERO,
             yaw: 0.0,
@@ -186,6 +190,10 @@ impl Walker {
         let t = Vec3::new(moved.translation.x, moved.translation.y, moved.translation.z);
         self.position += t;
         self.grounded = moved.grounded;
+        if self.feet().y < LOST {
+            self.place(self.start);
+            return false;
+        }
         for n in walls {
             let towards = self.velocity.dot(n);
             let away = t.dot(n) / dt;
@@ -251,6 +259,17 @@ mod tests {
         let mut shut = Walker::new(&[floor, slab([0.0, 1.0, -2.0], [2.0, 1.0, 0.1])], NORTH);
         go(&mut shut, 2.0);
         assert!((-1.68..-1.6).contains(&shut.feet().z), "{:?}", shut.feet());
+    }
+
+    #[test]
+    fn starts_again_after_falling_out_of_the_site() {
+        let mut walker = Walker::new(&[slab([0.0, -0.1, 0.0], [2.0, 0.1, 2.0])], NORTH);
+        go(&mut walker, 1.5);
+        assert!(walker.feet().y < -0.5, "{:?}", walker.feet());
+        for _ in 0..600 {
+            walker.step(&Input { forward: 0.0, right: 0.0, look: [0.0; 2], run: false });
+        }
+        assert!(walker.grounded && walker.feet().length() < 0.1, "{:?}", walker.feet());
     }
 
     #[test]

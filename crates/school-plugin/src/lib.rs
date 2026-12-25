@@ -46,6 +46,11 @@ mod args {
     }
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
+    pub struct SetQuality {
+        pub level: crate::play::Quality,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct UseIt {
         pub id: String,
     }
@@ -113,6 +118,9 @@ fn authoring(r: &mut Registry) {
         json!({"id?": "a time of day; absent = the next one", "seconds?": "0..10, the change"}),
         |v| args::time(v).map(drop),
     );
+    action("school.quality", json!({"level": "high | low: no ambient occlusion, half the lamps"}), |v| {
+        args::read::<args::SetQuality>(v).map(drop)
+    });
     action("school.use", json!({"id": "entity with school.interact"}), |v| {
         args::read::<args::UseIt>(v).map(drop)
     });

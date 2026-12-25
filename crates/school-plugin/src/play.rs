@@ -74,10 +74,20 @@ impl Usable {
     }
 }
 
+/// How much the picture may cost.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Quality {
+    High,
+    /// No ambient occlusion, and fewer lamps shine at once.
+    Low,
+}
+
 pub struct Play {
     pub site: Site,
     pub mode: Mode,
     pub time: usize,
+    pub quality: Quality,
     pub usables: Vec<Usable>,
     /// Index of the usable the crosshair is on.
     pub focus: Option<usize>,
@@ -132,6 +142,7 @@ impl Play {
             lamps: vec![false; site.lamps.len()],
             mode: Mode::Title,
             time: 0,
+            quality: Quality::High,
             usables,
             focus: None,
             shot: 0,
@@ -165,11 +176,20 @@ impl Play {
     fn set_time(&mut self, state: &mut RuntimeState, index: usize, seconds: f32) -> Result<()> {
         self.time = index;
         self.apply_time(state)?;
-        let mut args = self.site.times[index].environment.clone();
-        args["duration"] = json!(seconds);
-        state.queue_call("render", "set_environment", args)?;
+        self.apply_environment(state, seconds)?;
         self.rebake = Some(seconds);
         self.apply_lamps(state)
+    }
+
+    fn apply_environment(&self, state: &mut RuntimeState, seconds: f32) -> Result<()> {
+        let mut args = self.site.times[self.time].environment.clone();
+        args["duration"] = json!(seconds);
+        if self.quality == Quality::Low {
+            if let Some(post) = args.get_mut("post").and_then(Value::as_object_mut) {
+                post.remove("ssao");
+            }
+        }
+        state.queue_call("render", "set_environment", args)
     }
 
     /// Where the picture is taken from.
@@ -222,8 +242,12 @@ impl Play {
             }
         }
         near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal).then(a.1.cmp(b.1)));
+        let budget = match self.quality {
+            Quality::High => self.site.lamp_budget,
+            Quality::Low => self.site.lamp_budget.div_ceil(2),
+        };
         for (n, (_, id)) in near.into_iter().enumerate() {
-            set_enabled(state, id, n < self.site.lamp_budget)?;
+            set_enabled(state, id, n < budget)?;
         }
         Ok(())
     }
@@ -349,6 +373,7 @@ impl Play {
         json!({
             "mode": self.mode.name(),
             "time": self.site.times[self.time].id,
+            "quality": self.quality,
             "feet": self.walker.feet().to_array(),
             "grounded": self.walker.grounded,
             "eye": eye.to_array(),
@@ -372,6 +397,11 @@ impl Play {
                 };
                 let index = index.context("unknown time of day")?;
                 self.set_time(state, index, wanted.seconds.unwrap_or(DUSK))?;
+            }
+            "quality" => {
+                self.quality = args::read::<args::SetQuality>(args)?.level;
+                self.apply_environment(state, 0.0)?;
+                self.apply_lamps(state)?;
             }
             "use" => {
                 let id = args::read::<args::UseIt>(args)?.id;
