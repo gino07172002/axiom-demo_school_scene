@@ -1,6 +1,6 @@
 {
   "title": "県立青葉台高等学校",
-  "ground": ["site.ground"],
+  "ground": ["site.ground", "site.court"],
   "backdrop": ["site.far"],
-  "buildings": [{ "file": "a", "at": [0, 0, 0], "yaw": 0 }]
+  "buildings": [{ "file": "a", "at": [0, 0, 0], "yaw": 0 }, { "file": "b", "at": [0, 0, -32], "yaw": 0 }]
 }

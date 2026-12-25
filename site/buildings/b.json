@@ -1,0 +1,12 @@
+{
+  "id": "B",
+  "floors": ["b-1f"],
+  "roof": {
+    "id": "B-RF",
+    "name": "管理棟 屋上",
+    "parts": [
+      { "mesh": "roof.units", "at": [24.0, 0.06, -7.4] },
+      { "mesh": "roof.vent", "at": [51.0, 0.06, -2.2] }
+    ]
+  }
+}

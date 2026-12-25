@@ -14,12 +14,12 @@
         {
           "id": "exit-west", "name": "後庭出入口", "mesh": "door.swing", "at": [1.35, 0, -10.07],
           "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
-          "action": { "kind": "swing", "degrees": 100, "seconds": 1.0 }, "sound": "door.swing"
+          "action": { "kind": "swing", "degrees": 100, "seconds": 1.0, "both_ways": true }, "sound": "door.swing"
         },
         {
           "id": "exit-east", "name": "後庭出入口", "mesh": "door.swing", "at": [3.15, 0, -10.07], "yaw": 180,
           "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
-          "action": { "kind": "swing", "degrees": -100, "seconds": 1.0 }, "sound": "door.swing"
+          "action": { "kind": "swing", "degrees": -100, "seconds": 1.0, "both_ways": true }, "sound": "door.swing"
         }
       ]
     }

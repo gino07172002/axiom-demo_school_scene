@@ -1,11 +1,13 @@
 // Draws what is printed, written and pinned up in a classroom: textures/prints.png, an atlas with
-// its places in textures/prints.json, and textures/board.png, the used blackboard.
+// its places in textures/prints.json, textures/office.png, the same for the administration building
+// (office.mjs), and textures/board.png, the used blackboard.
 // `node textures/src/make.mjs` (needs Chrome or Edge; the results are in the repository).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { office } from "./office.mjs";
 
 const out = path.join(import.meta.dirname, "..");
 const browser = [
@@ -85,8 +87,8 @@ function paintFar(c) {
 }
 
 /* ---- the atlas ---- */
-const regions = {};
-const html = [];
+let regions = {};
+let html = [];
 function put(name, x, y, w, h, body, style = "", cls = "") {
   if (regions[name]) throw new Error(name);
   regions[name] = [x, y, w, h];
@@ -156,7 +158,10 @@ put("names", 1272, 1650, 762, 60, `<div style="display:flex;height:100%">${Array
 
 const page = (w, h, body, extra = "") => `<!doctype html><meta charset="utf-8"><style>${css}body{width:${w}px;height:${h}px;${extra}}</style>${body}`;
 const size = 2048;
-const atlas = page(size, size, html.join("\n"), "background:#e8e4d8;");
+const sheets = { prints: [page(size, size, html.join("\n"), "background:#e8e4d8;"), regions] };
+[regions, html] = [{}, []];
+office(put);
+sheets.office = [page(size, size, html.join("\n"), "background:#e8e4d8;"), regions];
 
 /* ---- the blackboard: 3.9 x 1.2 m ---- */
 const [bw, bh] = [2048, 640];
@@ -194,8 +199,10 @@ function shoot(name, w, h, text, ...more) {
   execFileSync(browser, ["--headless=new", ...more, "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1", `--user-data-dir=${path.join(work, "profile")}`, "--virtual-time-budget=2000", `--window-size=${w},${h}`, `--screenshot=${picture}`, pathToFileURL(source).href], { stdio: "ignore", timeout: 60000 });
   console.log(name, fs.statSync(picture).size);
 }
-shoot("prints", size, size, atlas);
+for (const [name, [atlas, places]] of Object.entries(sheets)) {
+  shoot(name, size, size, atlas);
+  fs.writeFileSync(path.join(out, name + ".json"), JSON.stringify({ size, regions: places }, null, 1) + "\n");
+}
 shoot("board", bw, bh, board);
 shoot("far", FAR, FAR, far, "--default-background-color=00000000");
-fs.writeFileSync(path.join(out, "prints.json"), JSON.stringify({ size, regions }, null, 1) + "\n");
 fs.rmSync(work, { recursive: true, force: true });

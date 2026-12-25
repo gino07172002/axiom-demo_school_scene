@@ -10,6 +10,7 @@ fs.mkdirSync(dir, { recursive: true });
 // From the ground floor to the roof, on foot.
 climb("A", 3).save(dir, "stairs");
 climb("A", 3, "stair-east", 54).save(dir, "stairs-east");
+climb("B", 1, "stair", 0, -32).save(dir, "stairs-b");
 
 // A closed door stops the player; opened, it lets them into the classroom.
 new Walk()
@@ -46,11 +47,22 @@ new Walk()
   .check("/focus", "eq", "A-1F/corridor/0/exit-west")
   .use()
   .wait(140)
-  .ahead(420)
+  .ahead(320)
   .check("/feet/2", "lt", -12)
   .check("/feet/1", "lt", -0.1)
   .check("/area", "eq", null)
   .save(dir, "yard");
+
+// The same door from outside: it opens away from whoever stands right before it.
+new Walk()
+  .call("place", { at: [1.9, 0, -11.0], yaw: 180, pitch: 0 })
+  .ahead(60)
+  .check("/focus", "eq", "A-1F/corridor/0/exit-west")
+  .use()
+  .wait(140)
+  .ahead(120)
+  .check("/area", "eq", "A-1F/corridor")
+  .save(dir, "yard-in");
 
 // Up every aisle between the desks of a classroom, from the back wall to the blackboard.
 const desks = new Walk();
@@ -87,3 +99,52 @@ for (const [id, up, x, z] of [["A-1F/store", 0, 1.5, -1.6], ["A-3F/council", 7.2
   rooms.call("place", { at: [49.5 + x, up, -6.3], yaw: 180, pitch: 0 }).ahead(300).check("/feet/2", "gt", z);
 }
 rooms.save(dir, "small-rooms");
+
+// Across the court from one building into the other, past the lockers for shoes, on foot.
+new Walk()
+  .call("place", { at: [1.9, 0, -8.4], yaw: 0, pitch: 0 })
+  .wait(10)
+  .use()
+  .wait(140)
+  .ahead(214)
+  .turn(90)
+  .ahead(583)
+  .turn(-90)
+  .ahead(1050)
+  .check("/feet/2", "lt", -31)
+  .check("/focus", "eq", "B-1F/entrance/door-4")
+  .use()
+  .wait(110)
+  .ahead(75)
+  .check("/area", "eq", "B-1F/entrance")
+  .turn(90)
+  .ahead(32)
+  .turn(-90)
+  .ahead(460)
+  .check("/area", "eq", "B-1F/corridor")
+  .check("/feet/2", "lt", -40)
+  .save(dir, "court");
+
+// Into every room of the staff's building through its own door, and on between the furniture.
+const B = -32;
+const staff = new Walk();
+for (const [id, x, door, inside, deep] of [
+  ["office", 18, "door", 1.3, -3.4],
+  ["principal", 22.5, "door", 1.5, -2.8],
+  ["staff", 27, "door-front", 4.7, -1.0],
+  ["health", 40.5, "door", 1.4, -1.0],
+  ["wide", 49.5, "door", 3.27, -1.0],
+]) {
+  staff
+    .call("place", { at: [x + 0.88, 0, B - 8.8], yaw: 180, pitch: 0 })
+    .wait(10)
+    .check("/focus", "eq", `B-1F/${id}/${door}`)
+    .use()
+    .wait(110)
+    .ahead(80)
+    .check("/area", "eq", `B-1F/${id}`)
+    .call("place", { at: [x + inside, 0, B - 6.6], yaw: 180, pitch: 0 })
+    .ahead(420)
+    .check("/feet/2", "gt", B + deep);
+}
+staff.save(dir, "staff-rooms");

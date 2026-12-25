@@ -18,9 +18,11 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import surfaces  # noqa: E402
 from parts import (  # noqa: E402
-    BACK, BAY, CEILING, CORRIDOR_CEILING, DEPTH, END, INTO_FACADE, MODULES, OPENING, STOREY, WALL, letters, module, outer_wall, plate, window,
+    BACK, BAY, CEILING, CORRIDOR_CEILING, DEPTH, END, INTO_FACADE, MODULES, OPENING, STOREY, WALL, letters, module, outer_wall, plate, wall_clock, window,
 )
 from shapes import Module, lettering  # noqa: E402
+import admin  # noqa: E402,F401
+import court  # noqa: E402,F401
 import office  # noqa: E402,F401
 import roof  # noqa: E402,F401
 import wc  # noqa: E402,F401
@@ -434,13 +436,7 @@ def blackboard(m, w, used):
     # speaker and clock
     m.slab(w - 0.05, 3.3, 2.38, w + 0.16, 3.75, 2.68, "wood.dark", 0.015)
     m.print("speaker", (w + 0.162, 3.525, 2.42), 0.37, "east", 0.22)
-    y, z, r = 4.35, 2.52, 0.17
-    m.rod((w, y, z), "x", 0.05, r, "steel.white", 20)
-    m.dial("clock", (w + 0.0515, y, z), r * 0.9, 20)
-    # Half past four.
-    for degrees, long, thick in ((135, 0.075, 0.007), (180, 0.115, 0.005)):
-        a = math.radians(degrees)
-        m.prism_x(w + 0.055, (y, z), (y + long * math.sin(a), z + long * math.cos(a)), thick, "black")
+    wall_clock(m, w, 4.35, 2.52)
 
 
 def shelf(m, x0, y, z, pick):
@@ -783,11 +779,15 @@ CLASSROOM_LAMPS = [(x, y) for x in (1.9, 4.5, 7.1) for y in (1.7, 4.0, 6.2)]
 CORRIDOR_LAMPS = [(BAY / 2, (DEPTH + BACK) / 2)]
 STAIR_LAMPS = [(BAY / 2, 6.3)]
 SMALL_LAMPS = [(BAY / 2, 1.9), (BAY / 2, 4.9)]
+HALL_LAMPS = [(BAY * (i + 0.5), y) for i in range(3) for y in (1.3, 3.3, 5.9)]
+STAFF_LAMPS = [(x, y) for x in (1.7, 3.1, 4.7, 6.3, 7.9, 9.5, 11.7) for y in (2.2, 4.6, 6.4)]
 for _name, _places, _axis, _z in (
     ("classroom.lamps", CLASSROOM_LAMPS, "x", CEILING),
     ("corridor.lamps", CORRIDOR_LAMPS, "x", CORRIDOR_CEILING),
     ("stair.lamps", STAIR_LAMPS, "x", CORRIDOR_CEILING),
     ("small.lamps", SMALL_LAMPS, "y", CEILING),
+    ("hall.lamps", HALL_LAMPS, "x", CEILING),
+    ("staff.lamps", STAFF_LAMPS, "y", CEILING),
 ):
     MODULES[_name] = lambda n=_name, p=_places, a=_axis, z=_z: battens(n, p, a, z, False)
     MODULES[_name + ".lit"] = lambda n=_name + ".lit", p=_places, a=_axis, z=_z: battens(n, p, a, z, True)
@@ -1010,6 +1010,14 @@ def site_ground():
     m.box(-0.5, -1.05, z + 0.012, 59, -0.75, z + 0.03, "cement", "bottom")
     for i in range(14):
         m.box(1.5 + 4.5 * i - 0.25 if i < 13 else 58.2, -1.02, z + 0.03, 1.5 + 4.5 * i + 0.25 if i < 13 else 58.7, -0.78, z + 0.034, "steel", "bottom")
+    # around the administration building, and the way there across the court
+    m.box(-6, 28.0, z, 65, 46.5, z + 0.012, "asphalt", "bottom")
+    m.box(9.2, 14.62, z, 13.3, 28.0, z + 0.012, "asphalt", "bottom north south")
+    for x in (9.08, 13.3):
+        m.box(x, 14.62, z, x + 0.12, 28.0, z + 0.05, "cement", "bottom north south")
+    for a, b in ((-6, 9.2), (13.3, 65)):
+        m.box(a, 27.88, z, b, 28.0, z + 0.05, "cement", "bottom")
+    m.box(-6, 46.5, z, 65, 46.62, z + 0.05, "cement", "bottom")
     # the lanes of the sports field
     for i in range(3):
         m.box(-30, -30 - 1.25 * i, z, 75, -29.95 - 1.25 * i, z + 0.006, "paper", "bottom")

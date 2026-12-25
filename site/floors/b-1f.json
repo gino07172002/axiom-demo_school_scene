@@ -1,0 +1,15 @@
+{
+  "id": "B-1F",
+  "name": "管理棟 1階",
+  "bays": [
+    { "id": "stair", "room": "stair" },
+    { "id": "entrance", "room": "entrance" },
+    { "id": "office", "room": "office" },
+    { "id": "principal", "room": "principal" },
+    { "id": "staff", "room": "staff" },
+    { "id": "health", "room": "health" },
+    { "id": "wide", "room": "wide" },
+    { "id": "stair-east", "room": "stair" }
+  ],
+  "corridor": { "0": "exit", "6": "hydrant", "12": "exit" }
+}

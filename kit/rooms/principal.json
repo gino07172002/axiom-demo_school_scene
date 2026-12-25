@@ -1,0 +1,32 @@
+{
+  "name": "校長室",
+  "bays": 1,
+  "facade": "facade.window",
+  "parts": [
+    { "mesh": "principal.shell" },
+    { "mesh": "principal.fit" }
+  ],
+  "lamps": {
+    "fixture": "small.lamps",
+    "light": { "at": [2.25, 2.9, -3.5], "size": [0.4, 4.4], "intensity": 3.0, "range": 7.5 }
+  },
+  "daylight": { "at": [2.25, 1.72, -0.16], "size": [3.9, 1.7], "range": 10.5 },
+  "sign": [0.3, 0, 0],
+  "plate": "校長室",
+  "arrive": { "at": [1.0, 0, -6.3], "yaw": 160 },
+  "shots": [
+    { "from": { "eye": [0.9, 1.7, -6.7], "target": [2.4, 0.95, -1.6] }, "to": { "eye": [1.5, 1.55, -5.9], "target": [2.3, 0.85, -1.2] }, "seconds": 7, "fov": 64 }
+  ],
+  "use": [
+    {
+      "id": "door", "name": "校長室的門", "mesh": "door.wood", "at": [0.45, 0, -7.5],
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": -95, "seconds": 1.0 }, "sound": "door.swing"
+    },
+    {
+      "id": "switch", "name": "電燈", "mesh": "switch.plate", "at": [1.62, 1.1, -7.42],
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

@@ -264,8 +264,13 @@ pub struct Interact {
 pub enum Use {
     /// Slides by `offset` in the entity's space.
     Slide { offset: [f32; 3], seconds: f32 },
-    /// Turns about the entity's origin.
-    Swing { degrees: f32, seconds: f32 },
+    /// Turns about the entity's origin; with `both_ways` always away from whoever opens it.
+    Swing {
+        degrees: f32,
+        seconds: f32,
+        #[serde(default)]
+        both_ways: bool,
+    },
     /// Turns a lamp group on or off.
     Switch { group: String },
 }

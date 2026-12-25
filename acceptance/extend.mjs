@@ -26,9 +26,9 @@ const high = (storeys) => (dir) => {
   edit(dir, "site/presentation.json", (p) => void (p.tour = p.tour.filter((stop) => !stop.room || Number(stop.room[2]) <= storeys)));
 };
 const annex = (at, yaw) => (dir) => {
-  edit(dir, "site/floors/b-1f.json", () => ({ ...JSON.parse(fs.readFileSync(path.join(dir, "site/floors/a-1f.json"))), id: "B-1F", name: "別館 1階" }));
-  edit(dir, "site/buildings/b.json", () => ({ id: "B", floors: ["b-1f"] }));
-  edit(dir, "site/campus.json", (c) => void c.buildings.push({ file: "b", at, yaw }));
+  edit(dir, "site/floors/c-1f.json", () => ({ ...JSON.parse(fs.readFileSync(path.join(dir, "site/floors/a-1f.json"))), id: "C-1F", name: "別館 1階" }));
+  edit(dir, "site/buildings/c.json", () => ({ id: "C", floors: ["c-1f"] }));
+  edit(dir, "site/campus.json", (c) => void c.buildings.push({ file: "c", at, yaw }));
 };
 
 const good = {
@@ -74,11 +74,11 @@ const good = {
       new Walk()
         .call("place", { at: [64, 0, 18.2], yaw: 90, pitch: 0 })
         .ahead(140)
-        .check("/focus", "eq", "B-1F/corridor/0/exit-west")
+        .check("/focus", "eq", "C-1F/corridor/0/exit-west")
         .use()
         .wait(140)
         .ahead(120)
-        .check("/area", "eq", "B-1F/corridor"),
+        .check("/area", "eq", "C-1F/corridor"),
   },
 };
 
@@ -97,8 +97,8 @@ const bad = {
   "a floor used twice": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.floors[1] = "a-1f")), "site/buildings/a.json: floors[1]: ", "used twice"],
   "a corridor bay that is not there": [floor2((f) => (f.corridor = { 13: "exit" })), "site/floors/a-2f.json: corridor.13: ", "13 bays wide"],
   "an unknown corridor": [floor2((f) => (f.corridor = { 0: "gate" })), "site/floors/a-2f.json: corridor.0: ", "no kind gate"],
-  "a building in a building": [annex([15, 0, 0], 0), "site/campus.json: buildings[1].at: ", "stands in buildings[0]"],
-  "a building outside the plot": [annex([100, 0, 0], 0), "site/campus.json: buildings[1].at: ", "outside the plot"],
+  "a building in a building": [annex([15, 0, 0], 0), "site/campus.json: buildings[2].at: ", "stands in buildings[0]"],
+  "a building outside the plot": [annex([100, 0, 0], 0), "site/campus.json: buildings[2].at: ", "outside the plot"],
   "an unknown module": [classroom((r) => (r.parts[1].mesh = "classroom.fitt")), "kit/rooms/classroom.json: parts[1].mesh: ", "no module classroom.fitt"],
   "an arrival inside a desk": [classroom((r) => (r.arrive.at = [2.7, 0, -0.8])), "kit/rooms/classroom.json: arrive: ", "stands inside"],
   "a start in the air": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.spawn.at[1] = 1)), "site/presentation.json: spawn: ", "no floor"],

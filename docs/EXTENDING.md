@@ -42,19 +42,20 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 ## 加一棟建物
 
-1. 建立 `site/buildings/b.json` 和它的樓層檔。所有樓層的 `id` 在整個校園不能重複。
-2. 在 `site/campus.json` 的 `buildings` 加上 `{ "file": "b", "at": [78, 0, 20], "yaw": 90 }`。
+1. 建立 `site/buildings/c.json` 和它的樓層檔。所有樓層的 `id` 在整個校園不能重複。
+2. 在 `site/campus.json` 的 `buildings` 加上 `{ "file": "c", "at": [78, 0, 20], "yaw": 90 }`。
 
 `at` 是建物西南角的位置。建物不能重疊,也不能超出圍牆。
 
 ## 加一種房間
 
-複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/`:校舍與教室在 `kit.py`,廁所在 `wc.py`,一格寬的小房間在 `office.py`,屋頂設施在 `roof.py`;每個 `@module` 函式產生一個 GLB。新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
+複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/`:校舍與教室在 `kit.py`,廁所在 `wc.py`,一格寬的小房間在 `office.py`,屋頂設施在 `roof.py`,管理棟一樓在 `admin.py`,中庭植栽在 `court.py`;每個 `@module` 函式產生一個 GLB。新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
 
-房型還有兩個選填欄位:
+房型還有幾個選填欄位:
 
 - `daylight`:從窗戶照進來的天光,`{ "at": 窗中心, "size": [寬, 高], "range": 照多遠 }`。顏色與強度由時段決定(`site/presentation.json` 的 `daylight`),夜晚沒有。相鄰而且窗戶高度相同的房間共用一盞;同時最多亮 `daylight_budget` 盞。
 - 模型的 `far`:離房間 4 m 以上(可用 `reach` 改)時換成的低面數替身,例如 `{ "mesh": "classroom.desks", "far": "classroom.desks.far" }`。
+- 平開門(`swing`)的 `"both_ways": true`:永遠往使用者的反方向開。沒有寫的話只往 `degrees` 的方向開,有人擋住時會等他退開。
 - 模型名稱裡的 `{level}` 會換成樓層的數字。
 
 只想換模型的樣子,改 `blender/` 裡同名的函式,或直接換掉 `content/campus/mesh` 的 GLB:所有同型房間會一起變。減面的做法見 [TRIANGLES.md](TRIANGLES.md)。

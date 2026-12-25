@@ -89,19 +89,20 @@ for (const e of entities) {
   }
 }
 /** Whether the point just in front of a surface is inside something: the next face along the
- * surface's normal then faces away. */
+ * surface's normal then faces away. Where two walls touch, two faces are equally far: one is enough. */
 function buried(sign, axis, at, c) {
   let best = { gap: Infinity, away: false };
   for (const side of ["+", "-"]) {
     for (const f of planes.get("xyz"[axis] + side) ?? []) {
       const gap = sign * (f.d - at);
-      if (gap < 0.0016 || gap >= best.gap || [0, 1].some((m) => c[m] < f.lo[m] || c[m] > f.hi[m])) continue;
+      if (gap < 0.0016 || gap > best.gap + 1e-4 || [0, 1].some((m) => c[m] < f.lo[m] || c[m] > f.hi[m])) continue;
       const turns = [0, 1, 2].map((i) => {
         const [a, b] = [f.flat[i], f.flat[(i + 1) % 3]];
         return Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
       });
       if (turns.includes(1) && turns.includes(-1)) continue;
-      best = { gap, away: (side === "+") === sign > 0 };
+      const away = (side === "+") === sign > 0;
+      best = { gap, away: away || (best.away && Math.abs(gap - best.gap) <= 1e-4) };
     }
   }
   return best.away;

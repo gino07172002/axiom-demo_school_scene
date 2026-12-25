@@ -2,6 +2,7 @@
 numpy, so the kit has no third-party textures and every surface can be regenerated.
 
 UVs are in metres multiplied by the surface's `scale` (texture repeats per metre)."""
+import math
 import os
 
 import bpy
@@ -62,12 +63,12 @@ class Surface:
         self.material, self.scale = material, scale
 
 
-def _cut_out(name, path, rough):
-    """What is drawn on nothing: the holes are cut out, not blended."""
+def _cut_out(name, picture, rough):
+    """What is drawn on nothing: the holes are cut out, not blended. `picture`: a file or an image."""
     m = _plain(name, (1, 1, 1), rough)
     tree = m.node_tree
     b, node, clip = tree.nodes["Principled BSDF"], tree.nodes.new("ShaderNodeTexImage"), tree.nodes.new("ShaderNodeMath")
-    node.image = bpy.data.images.load(path)
+    node.image = bpy.data.images.load(picture) if isinstance(picture, str) else picture
     clip.operation = "ROUND"
     tree.links.new(node.outputs[0], b.inputs["Base Color"])
     tree.links.new(node.outputs[1], clip.inputs[0])
@@ -329,6 +330,27 @@ def _faded(name, color, alpha):
     return m
 
 
+def _twigs(name, rgb, n=256, leaves=95, seed=229):
+    """Leaves that hang together, on nothing: what breaks the outline of a shrub or a tree."""
+    r = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:n, 0:n] / n - 0.5
+    px = np.zeros((n, n, 4), np.float32)
+    px[..., :3] = np.array(rgb) / 255
+    for _ in range(leaves):
+        away, a, turn = 0.4 * math.sqrt(r.random()), r.uniform(0, math.tau), r.uniform(0, math.tau)
+        dx, dy = xx - away * math.cos(a), yy - away * math.sin(a)
+        u, v = dx * math.cos(turn) + dy * math.sin(turn), dy * math.cos(turn) - dx * math.sin(turn)
+        inside = (u / 0.062) ** 2 + (v / (0.026 * (1.05 - u / 0.13))) ** 2 < 1
+        px[inside, :3] = np.array(rgb) / 255 * r.uniform(0.65, 1.5) * (1 - 0.18 * (np.abs(v[inside, None]) < 0.004))
+        px[inside, 3] = 1
+    image = bpy.data.images.new(name + ".c", n, n, alpha=True)
+    image.pixels.foreach_set(px.ravel())
+    image.pack()
+    m = _cut_out(name, image, 0.9)
+    m.use_backface_culling = False
+    return m
+
+
 def _wire(name, n, alpha):
     """Chain link, one mesh of it; soft lines, because there are no mip levels. GAP: E-01"""
     yy, xx = np.mgrid[0:n, 0:n] / n
@@ -419,7 +441,30 @@ def build():
     add("sign.women", _mottled("sign.women", (194, 56, 69), 0.03, 0.5, 0.05, 173, 64, first=4))
     add("stone", _mottled("stone", (150, 153, 152), 0.16, 0.3, 0.1, 157, 256, first=48), 1.0)
     add("lemon", _mottled("lemon", (237, 204, 56), 0.05, 0.55, 0.2, 175, 64, first=4))
+    # The administration building
+    add("steel.desk", _mottled("steel.desk", (178, 182, 176), 0.04, 0.5, 0.2, 185, 128, first=12), 2.0)
+    add("brass", _mottled("brass", (190, 152, 84), 0.08, 0.28, 0.1, 187, 64, metal=0.85, first=4))
+    add("leather", _mottled("leather", (66, 43, 33), 0.16, 0.42, 0.5, 189, 256, first=40), 1.5)
+    add("leather.green", _mottled("leather.green", (78, 108, 92), 0.08, 0.45, 0.4, 191, 128, first=24), 1.5)
+    add("carpet", _mottled("carpet", (100, 72, 69), 0.16, 0.97, 0.9, 193, 512, first=80), 0.8)
+    add("cloth.white", _mottled("cloth.white", (232, 233, 230), 0.03, 0.9, 0.5, 195, 128, first=16), 1.5)
+    add("quilt.blue", _mottled("quilt.blue", (146, 172, 196), 0.07, 0.92, 0.6, 197, 128, first=16), 1.5)
+    add("quilt.pink", _mottled("quilt.pink", (220, 184, 186), 0.06, 0.92, 0.6, 199, 128, first=16), 1.5)
+    add("curtain.pale", _mottled("curtain.pale", (212, 226, 216), 0.03, 0.95, 0.2, 203, 128, first=24), 1.0)
+    add("curtain.gold", _mottled("curtain.gold", (158, 130, 84), 0.08, 0.85, 0.4, 205, 256, first=40), 1.0)
+    add("flag", _mottled("flag", (38, 78, 116), 0.05, 0.75, 0.2, 207, 128, first=16), 1.0)
+    add("leaf", _mottled("leaf", (62, 98, 52), 0.25, 0.5, 0.2, 209, 64, first=6), 1.0)
+    for key in ("curtain.pale", "curtain.gold", "flag", "leaf", "quilt.blue"):
+        SURFACES[key].material.use_backface_culling = False
+    add("wood.red", _figured_wood("wood.red", (112, 68, 49), 0.36, 0.16, 213, 512, rings=4), 1.6)
+    add("tile.porch", _tiles("tile.porch", (150, 137, 125), 7, (134, 125, 115), 0.12, 0.55), 0.95)
+    add("tile.sage", _tiles("tile.sage", (150, 178, 160), 5, (186, 194, 186), 0.07, 0.14), 2.0)
     # Outside
+    add("hedge", _mottled("hedge", (62, 84, 44), 0.95, 0.92, 4.0, 221, 256, first=24), 1.0)
+    add("twigs", _twigs("twigs", (66, 90, 46)))
+    add("lawn", _mottled("lawn", (104, 116, 66), 0.4, 0.95, 2.0, 223, 512, first=64), 0.4)
+    add("bark", _mottled("bark", (92, 78, 64), 0.4, 0.92, 2.0, 225, 128, first=12), 1.0)
+    add("rock", _mottled("rock", (132, 130, 124), 0.35, 0.85, 1.6, 227, 256, first=8), 0.6)
     add("stain", _stain())
     add("wire", _wire("wire", 32, 0.9), 1 / 0.07)
     # Twice as wide and fainter: from afar it still looks like a fence, and does not flicker.
@@ -435,5 +480,6 @@ def build():
     add("far.hill", _mottled("far.hill", (74, 98, 78), 0.42, 1.0, 0, 131, 256, first=14))
     add("far.hill.b", _mottled("far.hill.b", (92, 112, 106), 0.2, 1.0, 0, 133, 256, first=14))
     add("prints", picture("prints", load(os.path.join(textures, "prints.png")), 0.82))
+    add("office", picture("office", load(os.path.join(textures, "office.png")), 0.7))
     add("board", picture("board", load(os.path.join(textures, "board.png")), 0.7))
     return SURFACES

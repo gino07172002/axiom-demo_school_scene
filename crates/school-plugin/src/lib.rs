@@ -98,7 +98,7 @@ fn authoring(r: &mut Registry) {
             "name": "shown in the prompt",
             "center": "[x,y,z] middle of the part to look at, in the entity's space",
             "half": "[x,y,z] its half size",
-            "action": "{kind: slide, offset, seconds} | {kind: swing, degrees, seconds} | {kind: switch, group}"
+            "action": "{kind: slide, offset, seconds} | {kind: swing, degrees, seconds, both_ways} | {kind: switch, group}"
         }),
         |v| serde_json::from_value::<Interact>(v.clone())?.validate(),
     );

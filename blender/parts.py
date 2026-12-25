@@ -102,6 +102,15 @@ def loft(m, rings, key, sides=14, square=2.3, cap=None, within=()):
         m._face(cap, p[-1], [(x, y) for x, y, _ in p[-1]])
 
 
+def wall_clock(m, x, y, z, r=0.17):
+    """On a wall whose face looks east at `x`; it is half past four."""
+    m.rod((x, y, z), "x", 0.05, r, "steel.white", 20)
+    m.dial("clock", (x + 0.0525, y, z), r * 0.9, 20)
+    for degrees, long, thick in ((135, 0.075, 0.007), (180, 0.115, 0.005)):
+        a = math.radians(degrees)
+        m.prism_x(x + 0.055, (y, z), (y + long * math.sin(a), z + long * math.cos(a)), thick, "black")
+
+
 def letters(text, width, height, size, ink=(0.08, 0.08, 0.09), plate=(0.91, 0.91, 0.88), rough=0.45, name=None):
     """The name of a surface with these letters on it, 0 to 1 over a plate of that size. With a
     `name` of its own, `text` may be several lines."""

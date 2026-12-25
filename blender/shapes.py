@@ -57,6 +57,18 @@ class Module:
             self.uv += [(uvs[i][0] * scale, uvs[i][1] * scale) for i in part]
             self.no += [tuple(normals[i]) if normals else tuple(flat) for i in part]
 
+    def adopt(self, part, move, turn):
+        """Takes the faces of another module: `move` for their corners, `turn` for what is at right
+        angles to them. Its colliders stay behind."""
+        k = len(self.v)
+        self.keys += [key for key in part.keys if key not in self.keys]
+        self.v += [move(p) for p in part.v]
+        self.f += [[i + k for i in f] for f in part.f]
+        self.uv += part.uv
+        self.no += [turn(n) for n in part.no]
+        self.mi += [self.keys.index(part.keys[i]) for i in part.mi]
+        self.unseen += part.unseen
+
     def box(self, x0, y0, z0, x1, y1, z1, key, skip="", solid=False, yaw=None, turn=False, shift=(0.0, 0.0), whole=False):
         """`skip`: faces nobody can see, `yaw`: (degrees, x, y) turn about a vertical line,
         `turn`: the grain runs up instead of along, `whole`: every side shows the whole picture."""
@@ -137,12 +149,11 @@ class Module:
 
     def dial(self, region, middle, radius, sides, south=False):
         """A round picture of the atlas that looks east, or south."""
-        x, y, w, h = _regions()[region]
-        size = _atlas["size"]
+        key, size, x, y, w, h = _place(region)
         ring = [(math.cos(2 * math.pi * i / sides), math.sin(2 * math.pi * i / sides)) for i in range(sides)]
         dx, dy = (1, 0) if south else (0, 1)
         self._face(
-            "prints",
+            key,
             [(middle[0] + a * radius * dx, middle[1] + a * radius * dy, middle[2] + b * radius) for a, b in ring],
             [((x + w / 2 + a * w * 0.48) / size, 1 - (y + h / 2 - b * h * 0.48) / size) for a, b in ring],
         )
@@ -191,12 +202,11 @@ class Module:
             self._face(key, [(*a, z0), (*b, z0), (*b, z1), (*a, z1)], [(0.3, 0.02), (0.3, 0.08), (0.6, 0.08), (0.6, 0.02)])
 
     def print(self, region, at, width, facing, height=None, tilt=0.0, part=(0.0, 1.0)):
-        """A sheet of the atlas textures/prints.png with its lower middle at `at`. `facing` is where
+        """A sheet of an atlas (prints.png, office.png) with its lower middle at `at`. `facing` is where
         its front looks: "west", "east", "south", "north", or "up" with its top towards the west.
         `part`: which part of its width is taken."""
-        x, y, w, h = _regions()[region]
+        key, size, x, y, w, h = _place(region)
         x, w = x + part[0] * w, (part[1] - part[0]) * w
-        size = _atlas["size"]
         height = height or width * h / w
         u0, u1, v0, v1 = x / size, (x + w) / size, 1 - (y + h) / size, 1 - y / size
         right, up = {
@@ -211,7 +221,7 @@ class Module:
         right, up = right * math.cos(t) + up * math.sin(t), up * math.cos(t) - right * math.sin(t)
         at = Vector(at)
         corners = [at - right * width / 2, at + right * width / 2, at + right * width / 2 + up * height, at - right * width / 2 + up * height]
-        self._face("prints", [tuple(c) for c in corners], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
+        self._face(key, [tuple(c) for c in corners], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
 
     def contact(self, x0, y0, x1, y1, z=0.0025, texels=512, strength=0.95):
         """Darkens the floor below and beside what stands on it, by a picture of how much of the
@@ -418,15 +428,18 @@ def _turner(yaw):
     return lambda x, y: (ox + (x - ox) * c - (y - oy) * s, oy + (x - ox) * s + (y - oy) * c)
 
 
-_atlas = {}
+_places = {}
 
 
-def _regions():
-    if not _atlas:
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "textures", "prints.json")
-        with open(path, encoding="utf-8") as f:
-            _atlas.update(json.load(f))
-    return _atlas["regions"]
+def _place(region):
+    """The surface a printed sheet is on, how large that is, and x, y, w, h."""
+    if not _places:
+        for name in ("prints", "office"):
+            path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "textures", name + ".json")
+            with open(path, encoding="utf-8") as f:
+                atlas = json.load(f)
+            _places.update({k: (name, atlas["size"], *v) for k, v in atlas["regions"].items()})
+    return _places[region]
 
 
 def _only(o):

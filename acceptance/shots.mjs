@@ -10,6 +10,9 @@ const dir = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]
 const root = process.argv[2];
 // Where some rooms begin; the storeys are 3.6 m high.
 const [MEN, WOMEN, SMALL, F2, F3, RF] = [22.5, 27, 49.5, 3.6, 7.2, 10.86];
+// Building B stands 32 m further north.
+const B = -32;
+const [HALL, OFFICE, HEAD, STAFF, SICK, WIDE] = [4.5, 18, 22.5, 27, 40.5, 49.5];
 const fixed = [
   { name: "facade-south", eye: [66, 7.5, 36], target: [28, 4.6, 0], fov: 50 },
   { name: "facade-near", eye: [15, 1.6, 15], target: [7, 6.6, 0], fov: 64 },
@@ -32,6 +35,21 @@ const fixed = [
   { name: "women-basins", eye: [WOMEN + 1.9, 1.55, -4.7], target: [WOMEN + 3.3, 1.15, -7.3], fov: 62 },
   { name: "store-window", eye: [SMALL + 2.3, 1.6, -1.1], target: [SMALL + 2.9, 0.95, -6.0], fov: 64 },
   { name: "council-board", eye: [SMALL + 3.4, F3 + 1.55, -5.6], target: [SMALL + 0.6, F3 + 1.05, -2.4], fov: 62 },
+  { name: "court", eye: [19.0, 2.2, -13.2], target: [10.4, 1.9, B + 1], fov: 62 },
+  { name: "entrance-front", eye: [HALL + 8.6, 1.6, B + 8.4], target: [HALL + 6.2, 1.7, B], fov: 60 },
+  { name: "entrance-lockers", eye: [HALL + 5.3, 1.6, B - 0.7], target: [HALL + 9.8, 0.95, B - 5.0], fov: 64 },
+  { name: "entrance-hall", eye: [HALL + 0.9, 1.6, B - 9.2], target: [HALL + 10.5, 1.15, B - 5.0], fov: 62 },
+  { name: "office-near", eye: [OFFICE + 1.1, 1.6, B - 5.9], target: [OFFICE + 2.7, 0.9, B - 1.6], fov: 64 },
+  { name: "office-counter", eye: [OFFICE + 1.2, 1.55, B - 9.5], target: [OFFICE + 3.2, 1.35, B - 7.4], fov: 60 },
+  { name: "principal-desk", eye: [HEAD + 1.15, 1.6, B - 6.2], target: [HEAD + 2.6, 0.85, B - 1.6], fov: 64 },
+  { name: "principal-sofa", eye: [HEAD + 3.5, 1.6, B - 2.6], target: [HEAD + 1.4, 0.8, B - 5.2], fov: 66 },
+  { name: "staff-desks", eye: [STAFF + 1.5, 1.7, B - 6.7], target: [STAFF + 7.4, 0.85, B - 2.6], fov: 62 },
+  { name: "staff-board", eye: [STAFF + 4.7, 1.6, B - 5.6], target: [STAFF + 0.1, 1.35, B - 2.9], fov: 62 },
+  { name: "staff-near", eye: [STAFF + 7.85, 1.5, B - 4.6], target: [STAFF + 6.4, 0.85, B - 2.9], fov: 60 },
+  { name: "health-beds", eye: [SICK + 3.6, 1.6, B - 6.3], target: [SICK + 7.8, 0.75, B - 2.6], fov: 62 },
+  { name: "health-desk", eye: [SICK + 4.9, 1.6, B - 5.4], target: [SICK + 0.9, 0.95, B - 1.9], fov: 64 },
+  { name: "wide-toilet", eye: [WIDE + 0.62, 1.6, B - 7.1], target: [WIDE + 1.9, 0.6, B - 4.9], fov: 70 },
+  { name: "wide-kitchen", eye: [WIDE + 3.2, 1.6, B - 7.0], target: [WIDE + 3.95, 0.9, B - 2.4], fov: 64 },
 ];
 const doors = [
   { name: "cubicle-near", eye: [WOMEN + 2.05, 1.55, -2.62], target: [WOMEN + 3.9, 0.55, -2.36], fov: 62, use: "A-1F/wc-women/cubicle-e3" },
@@ -70,7 +88,7 @@ for (const time of ["morning", "noon", "evening", "night"]) {
   ];
   // The lamps that shine depend on where the player stands: put them where the camera is.
   const shots = cameras.map((c, i) => {
-    const inside = c.eye[2] < 0 && c.eye[2] > -10;
+    const inside = [0, B].some((z) => c.eye[2] < z && c.eye[2] > z - 10);
     const storey = !inside ? 0 : c.eye[1] > RF ? RF : 3.6 * Math.floor(c.eye[1] / 3.6);
     const { feet, use, ...camera } = c;
     // The player looks there too: that decides which probes are baked first.

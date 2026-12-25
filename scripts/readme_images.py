@@ -24,6 +24,12 @@ PICTURES = {
     "roof-evening": ("shots/evening-roof-fence", 34),
     "stairs-noon": ("shots/noon-stairs-up", 34),
     "facade-night": ("shots/night-facade-south", 34),
+    "entrance-noon": ("shots/noon-entrance-front", 34),
+    "lockers-evening": ("shots/evening-entrance-lockers", 34),
+    "staff-noon": ("shots/noon-staff-near", 34),
+    "principal-noon": ("shots/noon-principal-desk", 34),
+    "health-noon": ("shots/noon-arrive-health", 34),
+    "court-morning": ("shots/morning-court", 34),
     "prompt-door": ("live/prompt-door", 100),
 }
 for name, (source, cut) in PICTURES.items():

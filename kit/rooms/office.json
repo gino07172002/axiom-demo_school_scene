@@ -1,0 +1,33 @@
+{
+  "name": "事務室",
+  "bays": 1,
+  "facade": "facade.window",
+  "parts": [
+    { "mesh": "office.shell" },
+    { "mesh": "office.fit" },
+    { "mesh": "door.slide", "at": [1.29, 0, -7.48], "solid": [0.93, 2.04, 0.034] }
+  ],
+  "lamps": {
+    "fixture": "small.lamps",
+    "light": { "at": [2.25, 2.9, -3.5], "size": [0.4, 4.4], "intensity": 3.0, "range": 7.5 }
+  },
+  "daylight": { "at": [2.25, 1.72, -0.16], "size": [3.9, 1.7], "range": 10.5 },
+  "sign": [0.3, 0, 0],
+  "plate": "事務室",
+  "arrive": { "at": [1.1, 0, -6.6], "yaw": 160 },
+  "shots": [
+    { "from": { "eye": [1.0, 1.75, -6.9], "target": [2.9, 0.9, -1.6] }, "to": { "eye": [1.2, 1.55, -5.6], "target": [2.6, 0.9, -1.0] }, "seconds": 7, "fov": 64 }
+  ],
+  "use": [
+    {
+      "id": "door", "name": "門", "mesh": "door.slide", "at": [0.42, 0, -7.52],
+      "center": [0.465, 1.02, 0], "half": [0.465, 1.02, 0.03],
+      "action": { "kind": "slide", "offset": [0.85, 0, 0], "seconds": 0.8 }, "sound": "door.slide"
+    },
+    {
+      "id": "switch", "name": "電燈", "mesh": "switch.plate", "at": [2.34, 1.1, -7.42],
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

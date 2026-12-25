@@ -62,6 +62,8 @@ pub struct Usable {
     pub open: bool,
     /// 0 closed .. 1 open.
     amount: f32,
+    /// Opens the other way round, away from somebody on the side it would turn to.
+    other_way: bool,
 }
 
 impl Usable {
@@ -69,10 +71,10 @@ impl Usable {
         let eased = amount * amount * (3.0 - 2.0 * amount);
         match &self.what.action {
             Use::Slide { offset, .. } => (self.at + self.turn * Vec3::from(*offset) * eased, self.turn),
-            Use::Swing { degrees, .. } => (
-                self.at,
-                self.turn * Quat::from_rotation_y((degrees * eased).to_radians()),
-            ),
+            Use::Swing { degrees, .. } => {
+                let degrees = if self.other_way { -degrees } else { *degrees };
+                (self.at, self.turn * Quat::from_rotation_y((degrees * eased).to_radians()))
+            }
             Use::Switch { .. } => (self.at, self.turn),
         }
     }
@@ -141,6 +143,7 @@ impl Play {
                 turn,
                 open: false,
                 amount: 0.0,
+                other_way: false,
             });
         }
         let lamps = site.lamps.iter().flat_map(|g| g.lit.iter().chain(g.lights.iter().map(|l| &l.id)));
@@ -260,9 +263,9 @@ impl Play {
 
     /// Lit tubes follow the switches. Which lights shine depends on where the viewer is: local
     /// lights pass through walls (GAP: E-02), so indoors only those of the same storey do, and
-    /// the budget goes to the nearest.
+    /// the budget goes to the nearest; outdoors first to those that may be in the picture.
     fn apply_lamps(&mut self, state: &mut RuntimeState) -> Result<()> {
-        let eye = self.look().0;
+        let (eye, forward, _) = self.look();
         let area = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
         let here = area.map(|a| &a.floor);
         let shines = |floor: &String| here.map_or(true, |f| f == floor);
@@ -275,7 +278,9 @@ impl Play {
             let own = if area.is_some_and(|a| a.id == group.id) { 1.0 / 3.0 } else { 1.0 };
             for lamp in &group.lights {
                 if *on && shines(&group.floor) {
-                    near.push((own * distance(eye.to_array(), lamp.min, lamp.max), &lamp.id));
+                    let unseen = area.is_none() && out_of_view(eye, forward, lamp.min, lamp.max);
+                    let last = if unseen { 1000.0 } else { 0.0 };
+                    near.push((last + own * distance(eye.to_array(), lamp.min, lamp.max), &lamp.id));
                 } else {
                     set_enabled(state, &lamp.id, false)?;
                 }
@@ -314,6 +319,14 @@ impl Play {
             self.lamps[lamp] = !self.lamps[lamp];
         } else {
             usable.open = !usable.open;
+            if matches!(usable.what.action, Use::Swing { both_ways: true, .. }) && usable.amount == 0.0 {
+                let user = self.walker.eye();
+                let room = [true, false].map(|other| {
+                    usable.other_way = other;
+                    usable.middle(usable.pose(1.0)).distance_squared(user)
+                });
+                usable.other_way = room[0] > room[1];
+            }
         }
         state.queue_call("audio", "play", json!({"id": usable.id, "restart": true}))
     }
@@ -509,6 +522,23 @@ fn set_enabled(state: &mut RuntimeState, id: &str, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// Whether somebody at `eye` who looks `forward` sees nothing of a box, because all of it is behind
+/// them or beside the picture. Who looks steeply up or down might see any.
+fn out_of_view(eye: Vec3, forward: Vec3, min: [f32; 3], max: [f32; 3]) -> bool {
+    /// Half the widest picture, and some more, so that lights change before they come into it.
+    const SIDE: f32 = 58.0;
+    if forward.y.abs() > 0.6 {
+        return false;
+    }
+    let level = Vec3::new(forward.x, 0.0, forward.z).normalize();
+    // Beyond one of the two planes through the eye that bound the picture on its sides.
+    [SIDE - 90.0, 90.0 - SIDE].into_iter().any(|turn| {
+        let inward = Quat::from_rotation_y(turn.to_radians()) * level;
+        let foremost = Vec3::select(inward.cmpgt(Vec3::ZERO), max.into(), min.into());
+        (foremost - eye).dot(inward) < 0.0
+    })
+}
+
 /// Of all these lights only the nearest shine.
 fn enable_nearest(state: &mut RuntimeState, mut lights: Vec<(f32, &str)>, budget: usize) -> Result<()> {
     lights.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
@@ -602,5 +632,19 @@ mod tests {
         let next_room = rank([9.0, 0.0, 0.0], [[0.0, -0.2, -7.6], [9.0, 3.6, 0.1]]);
         let ground = rank([0.0; 3], [[-90.0, -0.6, -60.0], [110.0, 1.5, 110.0]]);
         assert!(desks < room && room < next_room && next_room < ground);
+    }
+
+    #[test]
+    fn a_lamp_is_out_of_view_only_when_all_of_it_is() {
+        let eye = Vec3::new(19.0, 1.5, -13.2);
+        let to_the_entrance = Vec3::new(-0.42, 0.0, -0.91).normalize();
+        let unseen = |forward, x: [f32; 2], z: [f32; 2]| out_of_view(eye, forward, [x[0], 2.5, z[0]], [x[1], 3.0, z[1]]);
+        // The rooms behind, also those far to the left; not the ones in front.
+        assert!(unseen(to_the_entrance, [4.5, 13.5], [-7.0, -1.0]));
+        assert!(unseen(to_the_entrance, [30.0, 40.0], [-7.0, -1.0]));
+        assert!(!unseen(to_the_entrance, [4.5, 18.0], [-38.0, -33.0]));
+        assert!(!unseen(Vec3::Z, [4.5, 40.0], [-7.0, -1.0]));
+        assert!(!unseen(to_the_entrance, [0.0, 58.0], [-20.0, -1.0]), "the viewer stands in the middle of it");
+        assert!(!unseen(Vec3::new(0.0, -0.8, -0.6), [4.5, 13.5], [-7.0, -1.0]));
     }
 }

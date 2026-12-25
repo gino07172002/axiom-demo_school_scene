@@ -60,12 +60,12 @@ export class Walk {
 export const lamps = [1, 2, 3].flatMap((n) => {
   const rooms = [1, 2, 3, 4].map((k) => `${n}-${k}`);
   return [...rooms, "corridor", n === 3 ? "council" : "store", "wc-men", "wc-women"].map((id) => `A-${n}F/${id}`);
-}).concat("A-RF/corridor");
+}).concat("A-RF/corridor", ["corridor", "entrance", "health", "office", "principal", "staff", "wide"].map((id) => `B-1F/${id}`), "B-RF/corridor");
 
 /** From the ground floor's corridor of a building over all its stairs and out on the roof.
- * `stairs` is the id of their room and `x` where it begins. */
-export function climb(id, storeys, stairs = "stair", x = 0) {
-  const walk = new Walk().call("place", { at: [x || 14, 0, -8.8], yaw: x ? 90 : -90, pitch: 0 }).check("/area", "eq", `${id}-1F/corridor`);
+ * `stairs` is the id of their room and `x` where it begins; the building's front stands at `z`. */
+export function climb(id, storeys, stairs = "stair", x = 0, z = 0) {
+  const walk = new Walk().call("place", { at: [x || 14, 0, z - 8.8], yaw: x ? 90 : -90, pitch: 0 }).check("/area", "eq", `${id}-1F/corridor`);
   if (x) walk.ahead(60).turn(90).turn(90);
   else walk.ahead(700);
   for (let level = 1; level <= storeys; level++) {
@@ -76,5 +76,5 @@ export function climb(id, storeys, stairs = "stair", x = 0) {
     if (level < storeys) walk.check("/area", "eq", `${id}-${level + 1}F/corridor`).turn(-90).ahead(140);
   }
   walk.check("/focus", "eq", `${id}-RF/${stairs}/roof-door`).use().wait(140).ahead(200);
-  return walk.check("/area", "eq", `${id}-RF`).check("/feet/2", "lt", -8.2);
+  return walk.check("/area", "eq", `${id}-RF`).check("/feet/2", "lt", z - 8.2);
 }
