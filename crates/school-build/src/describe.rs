@@ -14,6 +14,9 @@ use std::{
 pub struct Campus {
     pub title: String,
     pub ground: Vec<String>,
+    /// What only shows in the distance, beyond where anybody gets.
+    #[serde(default)]
+    pub backdrop: Vec<String>,
     pub buildings: Vec<Placed>,
 }
 
@@ -77,6 +80,7 @@ pub struct Room {
     pub open: bool,
     pub parts: Vec<Part>,
     pub lamps: Option<Lamps>,
+    pub daylight: Option<Window>,
     /// Where the name plate hangs.
     pub sign: Option<[f32; 3]>,
     /// Its text; {id} stands for the id of the bay.
@@ -161,6 +165,8 @@ pub struct Part {
     pub on: On,
     /// Size of a collider from the part's origin, for a mesh that has none of its own.
     pub solid: Option<[f32; 3]>,
+    /// A simpler module for whoever is far from the room.
+    pub far: Option<String>,
     /// It casts no shadow.
     #[serde(default)]
     pub small: bool,
@@ -176,6 +182,17 @@ pub struct Lamps {
     /// Corridors: one light for this many bays.
     #[serde(default = "one")]
     pub every: usize,
+}
+
+/// The windows of a room as one source of light, which shines north; in a corridor south, and its
+/// `size` is that of a bay.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Window {
+    pub at: [f32; 3],
+    pub size: [f32; 2],
+    /// How far the light reaches.
+    pub range: f32,
 }
 
 fn one() -> usize {
@@ -210,6 +227,7 @@ pub struct UsePart {
 #[serde(deny_unknown_fields)]
 pub struct Corridors {
     pub lamps: Lamps,
+    pub daylight: Option<Window>,
     pub kinds: BTreeMap<String, CorridorKind>,
 }
 
@@ -226,6 +244,7 @@ pub struct CorridorKind {
 pub struct Presentation {
     pub spawn: Pose,
     pub lamp_budget: usize,
+    pub daylight_budget: usize,
     pub times: Vec<TimeOfDay>,
     pub tour: Vec<Stop>,
 }

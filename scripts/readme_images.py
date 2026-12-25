@@ -13,6 +13,8 @@ WIDTH = 1200
 PICTURES = {
     "title": ("live/title", 54),
     "classroom-morning": ("shots/morning-classroom-back", 34),
+    "classroom-noon": ("shots/noon-classroom-back", 34),
+    "classroom-evening": ("shots/evening-classroom-back", 34),
     "classroom-night": ("shots/night-classroom-back", 34),
     "corridor-morning": ("shots/morning-corridor-1f", 34),
     "facade-night": ("shots/night-facade-south", 34),

@@ -1,4 +1,4 @@
-# Rebuilds the campus from its descriptions. -Kit also rebuilds the models in Blender (about 20 s);
+# Rebuilds the campus from its descriptions. -Kit also rebuilds the models in Blender (about 1.5 minutes);
 # -Kit -Only a,b rebuilds just those modules. Name plates the kit does not have yet are made without
 # being asked for. -Root builds the descriptions in another folder (acceptance/extend.ps1).
 param([switch]$Kit, [string[]]$Only = @(), [switch]$Release, [string]$Root = '')

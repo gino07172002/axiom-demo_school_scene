@@ -83,7 +83,10 @@ pub fn report(source: &Source, built: &Built, pack: &Path, problems: &mut Proble
     if memory > VIDEO_MEMORY {
         problems.add(CAMPUS, "buildings", format!("the campus needs {memory} MB on the graphics card, at most {VIDEO_MEMORY}"));
     }
-    let triangles: usize = built.placed.iter().map(|(_, mesh)| kit[mesh].triangles).sum();
+    // Of something with a stand-in for the distance only one is drawn; the larger one counts.
+    let stands_in = |id: &str| built.site.distant.iter().any(|d| d.far == id);
+    let shown = built.placed.iter().filter(|(id, _)| !stands_in(id));
+    let triangles: usize = shown.map(|(_, mesh)| kit[mesh].triangles).sum();
     if triangles > ALL {
         problems.add(CAMPUS, "buildings", format!("the campus has {triangles} triangles, at most {ALL}"));
     }

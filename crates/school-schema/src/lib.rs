@@ -25,11 +25,15 @@ pub struct Site {
     pub places: Vec<Place>,
     pub colliders: Vec<Collider>,
     pub lamps: Vec<LampGroup>,
+    pub daylights: Vec<Daylight>,
+    pub distant: Vec<Distant>,
     pub times: Vec<TimeOfDay>,
     pub tour: Vec<Shot>,
     /// How many lamp lights may shine at once (the engine has no light culling by room,
     /// docs/ENGINE-GAPS.md E-02).
     pub lamp_budget: usize,
+    /// The same for the light of windows.
+    pub daylight_budget: usize,
     /// The corners of the box around each mesh, in its own space.
     pub bounds: BTreeMap<String, [[f32; 3]; 2]>,
 }
@@ -70,6 +74,10 @@ impl Area {
     pub fn holds(&self, p: [f32; 3]) -> bool {
         (0..3).all(|i| p[i] >= self.min[i] && p[i] <= self.max[i])
     }
+    /// How far a point is from it, 0 inside.
+    pub fn distance(&self, p: [f32; 3]) -> f32 {
+        (0..3).map(|i| (p[i] - p[i].clamp(self.min[i], self.max[i])).powi(2)).sum::<f32>().sqrt()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -94,12 +102,42 @@ pub struct LampGroup {
     pub lit: Vec<String>,
 }
 
+/// The light of the sky that comes in through the windows of an area.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Daylight {
+    /// Entity with `render.light`.
+    pub light: String,
+    pub area: String,
+}
+
+/// Something with a simpler stand-in for whoever is far from its area (GAP: E-05).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Distant {
+    pub area: String,
+    /// Entities, of which one is shown.
+    pub near: String,
+    pub far: String,
+}
+
+/// How bright and of what colour the sky shines in.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sky {
+    pub color: [f32; 3],
+    pub intensity: f32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TimeOfDay {
     pub id: String,
     pub name: String,
     pub sun: Sun,
+    /// Absent: nothing comes in through the windows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daylight: Option<Sky>,
     /// `render.set_environment` arguments: ambient, fog, sky, post.
     pub environment: Value,
     /// The state every lamp group starts this time of day in.

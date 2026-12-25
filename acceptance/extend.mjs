@@ -60,6 +60,11 @@ const good = {
         .ahead(330)
         .check("/feet/2", "gt", -1.2),
   },
+  // A1-4: one model file is another, and nothing else. Every classroom then looks like that.
+  "one-model": {
+    change: (dir) => fs.copyFileSync(path.join(dir, "content/campus/mesh/art.fit.glb"), path.join(dir, "content/campus/mesh/classroom.fit.glb")),
+    walk: () => new Walk().call("go", { id: "A-1F/1-2" }).wait(10).check("/area_kind", "eq", "classroom").call("go", { id: "A-2F/2-1" }).wait(10).check("/area_kind", "eq", "classroom"),
+  },
   // A1-2
   "three-storeys": { change: higher(3), walk: () => climb("A", 3) },
   "four-storeys": { change: higher(4), walk: () => climb("A", 4) },
@@ -108,6 +113,9 @@ const bad = {
   "a tour to nowhere": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.tour[2].room = "A-9F/x")), "site/presentation.json: tour[2].room: ", "there is no room"],
   "a word that means nothing": [floor2((f) => (f.bays[1].rooom = "art")), "site/floors/a-2f.json", "unknown field `rooom`"],
   "no sound": [classroom((r) => (r.use[2].sound = "clack")), "kit/rooms/classroom.json: use[2].sound: ", "no clip clack"],
+  "a window without a size": [classroom((r) => (r.daylight.size = [8, 0])), "kit/rooms/classroom.json: daylight: ", "must be positive"],
+  "an unknown stand-in": [classroom((r) => (r.parts[2].far = "classroom.desks.farr")), "kit/rooms/classroom.json: parts[2].far: ", "no module classroom.desks.farr"],
+  "an unknown backdrop": [(dir) => edit(dir, "site/campus.json", (c) => void (c.backdrop = ["site.farr"])), "site/campus.json: backdrop[0]: ", "no module site.farr"],
   "a lamp interval of 0": [(dir) => edit(dir, "kit/corridors.json", (c) => void (c.lamps.every = 0)), "kit/corridors.json: lamps.every: ", "at least 1"],
 };
 

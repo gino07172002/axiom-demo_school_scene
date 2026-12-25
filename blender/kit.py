@@ -13,22 +13,35 @@ import sys
 import time
 
 import bpy
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import surfaces  # noqa: E402
-from shapes import Module  # noqa: E402
+from shapes import Module, lettering  # noqa: E402
 
 BAY = 4.5
 STOREY = 3.6
 DEPTH = 7.5  # classroom side
 BACK = 10.0  # inner face of the corridor's outer wall
-WALL = 0.15
+# The engine takes the sun's shadow off whatever is within 0.34 m behind its cause, so a low sun
+# shines through the foot of thin walls. GAP: E-24
+WALL = 0.18
+END = 0.28  # the walls at both ends of the building, which the evening sun meets squarely
 CEILING = 3.0
 CORRIDOR_CEILING = 2.7
 OPENING = 2.05  # height of door openings
 INTO_FACADE = -0.1  # cross walls end inside the facade, or the sun shines through the corner
 
+# Where the eyes of anybody are who sees the inside of a classroom, also from the corridor and
+# through the windows: nobody sees the underside of a desk or the top of a lamp.
+EYES = ((0.08, -0.1, 0.85), (8.92, 10.0, 2.6))
+
 MODULES = {}
+# Name of a module: texels of its picture of how open each place is, and what stands beside it.
+OCCLUSION = {
+    "classroom.shell": (512, [("facade.window", 0.0), ("facade.window", BAY)]),
+    "classroom.fit": (1024, [("classroom.shell", 0.0), ("facade.window", 0.0), ("facade.window", BAY)]),
+}
 
 
 def module(name):
@@ -87,9 +100,9 @@ def facade_window():
     m.solid(0.12, -0.12, 0.85, BAY - 0.12, -0.06, 2.6)
     m.box(0.12, -0.06, 0.82, BAY - 0.12, 0.06, 0.86, "wood")
     m.box(0, -0.62, 2.72, BAY, -WALL, 2.82, "concrete", "north")
-    m.rod((0.32, -0.21, 0), "z", STOREY, 0.045, "steel.white", caps=False)
+    m.rod((0.32, -0.204, 0), "z", STOREY, 0.045, "steel.white", 6, caps=False)
     for z in (1.15, 1.35):
-        m.rod((0.22, -0.2, z), "x", BAY - 0.44, 0.014, "alu", 6, caps=False)
+        m.tube((0.22, -0.2, z), (BAY - 0.22, -0.2, z), 0.014, "alu")
     return m
 
 
@@ -121,7 +134,7 @@ def base_bay():
 
 def base_end(name, side):
     m = Module(name)
-    lo, hi = sorted((0, side * (WALL + 0.03)))
+    lo, hi = sorted((0, side * (END + 0.03)))
     m.box(lo, -WALL - 0.03, -0.5, hi, BACK + WALL + 0.03, -0.001, "cement", "bottom", solid=True)
     return m
 
@@ -187,10 +200,10 @@ def end_wall(name, east):
         lo, hi = sorted((side * d0, side * d1))
         m.box(lo, ya, z0, hi, yb, z1, key, skip, solid)
 
-    box(0, y0, 0, WALL, a, STOREY, "concrete", "top bottom", True)
-    box(0, b, 0, WALL, y1, STOREY, "concrete", "top bottom", True)
-    box(0, a, 0, WALL, b, 1.0, "concrete", "north south bottom", True)
-    box(0, a, 2.35, WALL, b, STOREY, "concrete", "north south top", True)
+    box(0, y0, 0, END, a, STOREY, "concrete", "top bottom", True)
+    box(0, b, 0, END, y1, STOREY, "concrete", "top bottom", True)
+    box(0, a, 0, END, b, 1.0, "concrete", "north south bottom", True)
+    box(0, a, 2.35, END, b, STOREY, "concrete", "north south top", True)
     x, t, mid = side * 0.08, 0.045, (a + b) / 2
     m.solid(x - 0.03, a, 1.0, x + 0.03, b, 2.35)
     for p in (
@@ -221,7 +234,7 @@ MODULES["end.east"] = lambda: end_wall("end.east", True)
 
 def roof_end(name, side):
     m = Module(name)
-    lo, hi = sorted((side * WALL, -side * 0.03))
+    lo, hi = sorted((side * END, -side * 0.03))
     y0, y1 = -WALL - 0.1, BACK + WALL + 0.1
     m.box(lo, y0, -0.19, hi, y1, 0.55, "concrete", solid=True)
     m.box(lo - 0.02, y0 - 0.02, 0.55, hi + 0.02, y1 + 0.02, 0.605, "alu")
@@ -239,7 +252,7 @@ def parapet(m, y, a, b):
     for x in (0.4, BAY - 0.4):
         m.box(x - 0.02, y - 0.02, 0.6, x + 0.02, y + 0.02, 1.3, "alu", "bottom")
     for z in (0.85, 1.28):
-        m.rod((0, y, z), "x", BAY, 0.02, "alu", 6, caps=False)
+        m.tube((0, y, z), (BAY, y, z), 0.02, "alu")
 
 
 @module("roof.bay")
@@ -286,6 +299,7 @@ DOORS = ((0.42, 2.22), (ROOM - 2.22, ROOM - 0.42))
 @module("classroom.shell")
 def classroom_shell():
     m = Module("classroom.shell")
+    m.eyes = ((0.0, -60.0, -8.0), (ROOM, 60.0, 12.0))
     y0, y1 = DEPTH - 0.08, DEPTH + 0.08
     m.box(0, 0, -0.2, ROOM, y1, 0, "floor.wood", "south north east west", solid=True)
     m.box(0, 0, CEILING, ROOM, y0, CEILING + 0.05, "ceiling.board", "top east west")
@@ -297,7 +311,7 @@ def classroom_shell():
         m.box(x0, y0, 0, x1, y1, top, "plaster", "bottom", solid=True)
     m.box(0, y0, top, ROOM, y1, STOREY, "plaster", "top", solid=True)
     m.box(a1 + 0.2, y0, 0, b0 - 0.2, y1, 0.95, "wainscot", "bottom", solid=True)
-    window(m, a1 + 0.2, b0 - 0.2, 0.95, OPENING, DEPTH, 4, glass="glass.frost", frame="wood", depth=0.12)
+    window(m, a1 + 0.2, b0 - 0.2, 0.95, OPENING, DEPTH, 4, frame="wood", depth=0.12)
     window(m, a1 + 0.2, b0 - 0.2, OPENING + 0.06, top, DEPTH, 4, frame="wood", depth=0.12)
     m.box(a1 + 0.2, y0, OPENING, b0 - 0.2, y1, OPENING + 0.06, "wood")
     m.solid(a1 + 0.2, DEPTH - 0.05, 0.95, b0 - 0.2, DEPTH + 0.05, top)
@@ -317,104 +331,256 @@ def classroom_shell():
 
 
 def curtains(m):
-    """Gathered beside the columns, on a rail."""
-    m.box(0.1, 0.05, 2.66, ROOM - 0.1, 0.09, 2.7, "alu")
-    for x0, x1 in ((0.12, 0.72), (BAY - 0.55, BAY + 0.55), (ROOM - 0.72, ROOM - 0.12)):
-        k = max(6, int((x1 - x0) / 0.075))
-        line = [(x0 + (x1 - x0) * i / k, 0.07 + (0.055 if i % 2 else -0.035)) for i in range(k + 1)]
-        m.sheet(line, 0.72, 2.66, "curtain")
+    """Gathered beside the columns on a rail, held together by a band."""
+    y = 0.135
+    m.box(0.1, y - 0.015, 2.67, ROOM - 0.1, y + 0.015, 2.7, "alu", "east west")
+    for x0, x1 in ((0.12, 0.74), (BAY - 0.55, BAY + 0.55), (ROOM - 0.74, ROOM - 0.12)):
+        k = max(8, int((x1 - x0) / 0.07))
+        middle = (x0 + x1) / 2 if x0 == BAY - 0.55 else (0.3 if x0 < 1 else ROOM - 0.3)
+
+        sway = random.Random(round(x0 * 100))
+        loose = [(sway.uniform(-0.25, 0.25), sway.uniform(0.6, 1.25)) for _ in range(k + 1)]
+
+        def folds(narrow, deep):
+            # From east to west: its front looks into the room.
+            return [
+                (middle + (x1 - (x1 - x0) * (i + loose[i][0]) / k - middle) * narrow, y + (deep if i % 2 else -deep) * min(loose[i][1], 1.1))
+                for i in range(k + 1)
+            ]
+
+        m.drape([(2.67, folds(1.0, 0.045)), (1.9, folds(0.86, 0.045)), (1.32, folds(0.36, 0.03)), (0.9, folds(0.5, 0.045)), (0.7, folds(0.56, 0.05))], "curtain")
+        m.slab(middle - (x1 - x0) * 0.19 - 0.01, y - 0.045, 1.29, middle + (x1 - x0) * 0.19 + 0.01, y + 0.045, 1.35, "curtain", 0.02)
 
 
-def blackboard(m, w):
-    """On the west wall, whose face is at x = `w`, with a speaker and a clock above it."""
+def blackboard(m, w, used):
+    """On the west wall, whose face is at x = `w`, with a speaker and a clock above it. `used`:
+    with the last lesson on it."""
     y0, y1, z0, z1 = 1.75, 5.65, 0.92, 2.12
-    m.box(w, y0, z0, w + 0.03, y1, z1, "chalkboard", "west")
+    x = w + 0.03
+    if used:
+        m._face("board", [(x, y0, z0), (x, y1, z0), (x, y1, z1), (x, y0, z1)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+    else:
+        m.box(w, y0, z0, x, y1, z1, "chalkboard", "west")
     for a in ((y0 - 0.05, z0 - 0.05, y1 + 0.05, z0), (y0 - 0.05, z1, y1 + 0.05, z1 + 0.05)):
         m.box(w, a[0], a[1], w + 0.05, a[2], a[3], "wood", "west")
-    for y in (y0 - 0.05, (y0 + y1) / 2 - 0.02, y1):
-        m.box(w, y, z0, w + 0.045, y + (0.05 if y != (y0 + y1) / 2 - 0.02 else 0.03), z1, "wood", "west", turn=True)
-    m.box(w, y0, z0 - 0.09, w + 0.12, y1, z0 - 0.06, "alu")
-    for i, y in enumerate((2.3, 2.42, 5.1)):
-        m.box(w + 0.05, y, z0 - 0.06, w + 0.065, y + 0.08, z0 - 0.045, "red" if i == 1 else "paper")
-    m.box(w + 0.03, 4.4, z0 - 0.06, w + 0.1, 4.58, z0 - 0.02, "felt")
+    for y in (y0 - 0.05, y1):
+        m.box(w, y, z0, w + 0.05, y + 0.05, z1, "wood", "west top bottom", turn=True)
+    m.box(w, y0, z0 - 0.1, w + 0.12, y1, z0 - 0.085, "alu", "west")
+    m.box(w + 0.112, y0, z0 - 0.085, w + 0.12, y1, z0 - 0.065, "alu")
+    for i, y in enumerate((2.3, 2.42, 2.55, 5.1)):
+        m.box(w + 0.06, y, z0 - 0.085, w + 0.072, y + 0.07, z0 - 0.073, "red" if i == 1 else "paper", "bottom")
+    for y in (4.4, 2.75):
+        m.slab(w + 0.025, y, z0 - 0.085, w + 0.1, y + 0.16, z0 - 0.045, "felt", 0.012, edge="cloth.navy")
     # speaker and clock
-    m.box(w, 3.3, 2.38, w + 0.16, 3.75, 2.68, "wood.dark")
-    m.box(w + 0.16, 3.34, 2.42, w + 0.165, 3.71, 2.64, "black")
-    m.rod((w, 4.35, 2.52), "x", 0.05, 0.17, "steel.white", 20)
-    m.rod((w + 0.05, 4.35, 2.52), "x", 0.002, 0.15, "paper", 20)
-    m.box(w + 0.052, 4.343, 2.52, w + 0.056, 4.357, 2.64, "black")
-    m.box(w + 0.052, 4.27, 2.513, w + 0.056, 4.35, 2.527, "black")
+    m.slab(w - 0.05, 3.3, 2.38, w + 0.16, 3.75, 2.68, "wood.dark", 0.015)
+    m.print("speaker", (w + 0.162, 3.525, 2.42), 0.37, "east", 0.22)
+    y, z, r = 4.35, 2.52, 0.17
+    m.rod((w, y, z), "x", 0.05, r, "steel.white", 20)
+    m.dial("clock", (w + 0.0515, y, z), r * 0.9, 20)
+    # Half past four.
+    for degrees, long, thick in ((135, 0.075, 0.007), (180, 0.115, 0.005)):
+        a = math.radians(degrees)
+        m.prism_x(w + 0.055, (y, z), (y + long * math.sin(a), z + long * math.cos(a)), thick, "black")
+
+
+def shelf(m, x0, y, z, pick):
+    """What somebody left in a compartment 0.4 m wide, open to the west."""
+    what = pick.random()
+    if what < 0.3:
+        # Some of the sixteen spines, and what is behind them.
+        w = pick.uniform(0.16, 0.34)
+        first = pick.uniform(0, 1 - w / 0.65)
+        off = pick.uniform(-0.5, 0.5) * (0.36 - w)
+        m.print(pick.choice(("books", "books2", "books3")), (x0 + 0.07, y + off, z), w, "west", 0.21, part=(first, first + w / 0.65))
+        m.box(x0 + 0.071, y + off - w / 2, z, x0 + 0.25, y + off + w / 2, z + 0.165, "paper", "west bottom")
+    elif what < 0.55:
+        h = 0.17 + 0.07 * pick.random()
+        key = pick.choice(("cloth.navy", "cloth.navy", "cloth.grey", "cloth.red", "cloth.grey", "felt"))
+        m.slab(x0 + 0.05, y - 0.16, z, x0 + 0.33, y + 0.16, z + h, key, 0.04, yaw=(pick.uniform(-6, 6), x0 + 0.2, y))
+        m.box(x0 + 0.042, y - 0.05, z + h * 0.45, x0 + 0.056, y + 0.05, z + h * 0.6, "black", "east")
+    elif what < 0.7:
+        # Lying books: a row of spines on its side.
+        high = pick.uniform(0.07, 0.14)
+        first = pick.uniform(0, 1 - high / 0.55)
+        m.print(pick.choice(("books", "books2", "books3")), (x0 + 0.06, y - 0.12, z + high / 2), high, "west", 0.23, tilt=90, part=(first, first + high / 0.55))
+        m.box(x0 + 0.061, y - 0.12, z, x0 + 0.24, y + 0.11, z + high, pick.choice(("paper", "cloth.navy", "cloth.grey", "cloth.red")), "west bottom east")
 
 
 @module("classroom.fit")
 def classroom_fit():
     """What is fixed to the room: blackboard, platform, lockers, boards, clock, curtains."""
     m = Module("classroom.fit")
+    m.eyes = EYES
     w = 0.08
     m.box(w, 1.5, 0, 1.25, 5.9, 0.16, "floor.wood", "bottom west", solid=True)
     m.box(1.23, 1.495, 0.02, 1.262, 5.905, 0.165, "wood.dark", "bottom")
-    blackboard(m, w)
-    m.box(w, 2.1, 2.34, w + 0.03, 3.05, 2.7, "wood")
-    m.box(w + 0.03, 2.14, 2.38, w + 0.032, 3.01, 2.66, "paper")
-    m.text("自主  創造", w + 0.034, 2.575, 2.52, 0.17, "black", "east")
+    blackboard(m, w, True)
+    m.box(w, 2.05, 2.34, w + 0.03, 3.05, 2.7, "wood", "west")
+    m.print("motto", (w + 0.032, 2.55, 2.375), 0.93, "east", 0.29)
+    # beside the blackboard: the week, a calendar, the year
+    m.print("timetable", (w + 0.003, 1.08, 1.42), 0.72, "east")
+    m.print("calendar", (w + 0.003, 1.2, 1.05), 0.4, "east", tilt=0.6)
+    m.print("rules", (w + 0.003, 5.93, 1.35), 0.297, "east")
     # teacher's desk
-    m.box(1.45, 3.2, 0, 1.95, 4.1, 0.9, "wood", "bottom", solid=True)
-    m.box(1.4, 3.15, 0.9, 2.0, 4.15, 0.93, "wood.dark")
+    m.box(1.45, 3.2, 0, 1.95, 4.1, 0.9, "wood", "bottom", solid=True, turn=True)
+    m.box(1.945, 3.26, 0.08, 1.956, 4.04, 0.84, "wood", "west bottom")
+    m.slab(1.4, 3.14, 0.9, 2.0, 4.16, 0.93, "wood.dark", 0.02)
+    m.slab(1.5, 3.3, 0.93, 1.72, 3.6, 0.945, "cloth.navy", 0.006, yaw=(8, 1.6, 3.45))
+    m.print("textbook", (1.8, 3.9, 0.932), 0.182, "up", tilt=12)
+    m.slab(1.55, 3.78, 0.93, 1.66, 3.95, 0.97, "paper", 0.01)
     # lockers along the back wall
     x0, x1, y0, y1, n = ROOM - 0.5, ROOM - 0.08, 0.35, 5.95, 14
     m.solid(x0, y0, 0, x1, y1, 1.02)
-    m.box(x1 - 0.01, y0, 0, x1, y1, 1.0, "wood", "east")
+    m.box(x1 - 0.01, y0, 0, x1, y1, 1.0, "wood", "east south north top")
     for i in range(n + 1):
         y = y0 + (y1 - y0) * i / n
-        m.box(x0, max(y0, y - 0.01), 0.06, x1 - 0.01, min(y1, y + 0.01), 0.98, "wood", "top bottom east")
+        m.box(x0, max(y0, y - 0.01), 0, x1 - 0.01, min(y1, y + 0.01), 0.98, "wood", "top bottom east", turn=True)
     for z in (0.04, 0.35, 0.665):
-        m.box(x0, y0, z, x1 - 0.01, y1, z + 0.02, "wood", "east")
-    m.box(x0 - 0.02, y0 - 0.02, 0.98, x1, y1 + 0.02, 1.01, "wood.dark")
-    bags = random.Random(3)
+        m.box(x0, y0, z, x1 - 0.01, y1, z + 0.02, "wood", "east north south")
+    m.box(x0 + 0.03, y0, 0, x0 + 0.04, y1, 0.04, "wood.dark", "east north south top bottom")
+    m.slab(x0 - 0.02, y0 - 0.02, 0.98, x1, y1 + 0.02, 1.01, "wood.dark", 0.01)
+    pick = random.Random(3)
     for i in range(n):
-        for row in range(3):
-            if bags.random() < 0.3:
-                y = y0 + (y1 - y0) * (i + 0.5) / n
-                h = 0.12 + 0.1 * bags.random()
-                z = (0.06, 0.37, 0.685)[row]
-                m.box(x0 + 0.06, y - 0.15, z, x1 - 0.05, y + 0.14, z + h, bags.choice(("black", "wainscot", "red", "felt")), "bottom")
-    # notice board with paper
-    m.box(ROOM - 0.1, 0.6, 1.2, ROOM - 0.08, 5.9, 2.35, "felt", "east")
-    m.box(ROOM - 0.115, 0.55, 2.35, ROOM - 0.08, 5.95, 2.4, "wood")
-    m.box(ROOM - 0.115, 0.55, 1.15, ROOM - 0.08, 5.95, 1.2, "wood")
-    for i in range(16):
-        y, z = 0.8 + 0.31 * i, 1.33 + 0.45 * (i % 2) + bags.uniform(-0.02, 0.02)
-        m.box(ROOM - 0.104, y, z, ROOM - 0.1, y + 0.21, z + 0.297, "paper", "east")
+        for z in (0.06, 0.37, 0.685):
+            shelf(m, x0, y0 + (y1 - y0) * (i + 0.5) / n, z, pick)
+    # on top of them
+    for y, row in ((1.1, "books2"), (2.6, "books")):
+        m.print(row, (x0 + 0.1, y, 1.01), 0.62, "west", 0.24)
+        m.box(x0 + 0.101, y - 0.31, 1.01, x0 + 0.29, y + 0.31, 1.01 + 0.18, "paper", "west bottom")
+        for side in (-0.325, 0.31):
+            m.box(x0 + 0.1, y + side, 1.01, x0 + 0.29, y + side + 0.015, 1.18, "steel", "bottom")
+    m.slab(x0 + 0.08, 4.2, 1.01, x1 - 0.1, 4.55, 1.13, "paint.green", 0.02)
+    m.print("page", (x0 + 0.3, 5.1, 1.014), 0.36, "up", tilt=7)
+    # notice board
+    x = ROOM - 0.1
+    m.box(x, 0.6, 1.2, ROOM - 0.08, 5.9, 2.35, "felt", "east north south top bottom")
+    for z in (1.15, 2.35):
+        m.box(ROOM - 0.12, 0.55, z, ROOM - 0.08, 5.95, z + 0.05, "wood", "east")
+    for y in (0.55, 5.9):
+        m.box(ROOM - 0.12, y, 1.2, ROOM - 0.08, y + 0.05, 2.35, "wood", "east top bottom", turn=True)
+    x -= 0.003
+    slip = lambda: pick.uniform(-1.6, 1.6)
+    for i in range(8):
+        m.print(f"shodo.{i}", (x, 5.62 - 0.3 * i, 1.93 + pick.uniform(-0.01, 0.01)), 0.243, "west", tilt=slip())
+    for i, name in enumerate(("news", "career", "library", "health", "council", "club")):
+        m.print(name, (x, 5.6 - 0.36 * i + pick.uniform(-0.03, 0.03), 1.36 + pick.uniform(-0.03, 0.05)), 0.21, "west", tilt=slip())
+    m.print("news", (x, 3.42, 1.33), 0.21, "west", tilt=slip())
+    m.print("year", (x, 2.82, 1.45), 0.5, "west", tilt=0.5)
+    m.print("cleaning", (x, 2.15, 1.55), 0.55, "west", tilt=-0.4)
+    m.print("festival", (x, 1.5, 1.42), 0.515, "west", tilt=0.8)
+    m.print("escape", (x, 0.95, 1.72), 0.297, "west")
+    m.print("library", (x, 0.97, 1.33), 0.21, "west", tilt=slip())
+    m.print("goal", (ROOM - 0.083, 3.25, 2.47), 1.2, "west")
+    # broom cupboard and bins in the corner by the door
+    x0, y0, y1 = ROOM - 0.56, 6.03, 6.5
+    m.box(x0, y0, 0.04, ROOM - 0.08, y1, 1.79, "steel.white", "east bottom", solid=True)
+    m.box(x0 + 0.03, y0 + 0.02, 0, ROOM - 0.1, y1 - 0.02, 0.04, "black", "east top bottom")
+    m.box(x0 - 0.004, (y0 + y1) / 2 - 0.0025, 0.08, x0, (y0 + y1) / 2 + 0.0025, 1.75, "black", "east")
+    for y in (-0.05, 0.035):
+        m.box(x0 - 0.02, (y0 + y1) / 2 + y, 0.86, x0, (y0 + y1) / 2 + y + 0.015, 1.02, "steel", "east")
+    for side in (0.05, 0.27):
+        for k in range(4):
+            m.box(x0 - 0.002, y0 + side, 1.5 + 0.03 * k, x0, y0 + side + 0.15, 1.508 + 0.03 * k, "black", "east top bottom north south")
+    m.print("broom", (x0 - 0.0025, y0 + 0.235, 1.3), 0.26, "west")
+    for y, key, label in ((6.62, "paint.green", "sort"), (6.95, "bin.blue", "sort2")):
+        m.slab(ROOM - 0.36, y, 0, ROOM - 0.1, y + 0.27, 0.46, key, 0.045, skip="top")
+        m.slab(ROOM - 0.37, y - 0.01, 0.44, ROOM - 0.09, y + 0.28, 0.47, "black", 0.05, edge=key)
+        m.print(label, (ROOM - 0.3625, y + 0.135, 0.24), 0.15, "west")
+        m.solid(ROOM - 0.36, y, 0, ROOM - 0.1, y + 0.27, 0.46)
+    # cooling in the ceiling, a smoke detector, sockets
+    for x in (3.2, 5.8):
+        m.slab(x - 0.47, 3.53, CEILING - 0.035, x + 0.47, 4.47, CEILING, "steel.white", 0.03)
+        m.box(x - 0.24, 3.76, CEILING - 0.037, x + 0.24, 4.24, CEILING - 0.035, "cloth.grey", "top north south east west")
+        for a in ((x - 0.36, 3.6, x + 0.36, 3.65), (x - 0.36, 4.35, x + 0.36, 4.4), (x - 0.4, 3.68, x - 0.35, 4.32), (x + 0.35, 3.68, x + 0.4, 4.32)):
+            m.box(a[0], a[1], CEILING - 0.037, a[2], a[3], CEILING - 0.035, "black", "top north south east west")
+    m.rod((4.5, 5.1, CEILING - 0.045), "z", 0.045, 0.05, "steel.white", 12)
+    m.box(w, 0.8, 0.25, w + 0.008, 0.87, 0.37, "steel.white", "west")
     curtains(m)
+    m.contact(0.08, 0.02, ROOM - 0.08, DEPTH - 0.08, 0.002, strength=0.7)
     return m
 
 
-@module("classroom.desks")
-def classroom_desks():
+def desk(m, x, y, yaw, far, shift=(0.0, 0.0)):
+    """0.65 x 0.45 m, its user sits in the east. `far`: what is left of it some rooms away."""
+    foot = {"yaw": yaw, "sides": 3 if far else 4}
+    if far:
+        m.box(x, y, 0.68, x + 0.45, y + 0.65, 0.705, "desk", yaw=yaw, turn=True, shift=shift)
+        m.box(x + 0.03, y + 0.055, 0.585, x + 0.42, y + 0.595, 0.68, "steel.tray", "top bottom", yaw=yaw, whole=True)
+    else:
+        m.slab(x, y, 0.68, x + 0.45, y + 0.65, 0.705, "desk", 0.028, yaw=yaw, shift=shift)
+        # The tray is open towards the user.
+        m.box(x + 0.03, y + 0.055, 0.585, x + 0.42, y + 0.595, 0.68, "steel.tray", "top bottom east", yaw=yaw, whole=True)
+        m.box(x + 0.034, y + 0.059, 0.58, x + 0.418, y + 0.591, 0.589, "steel", "bottom east west north south", yaw=yaw)
+        m.inside(x + 0.034, y + 0.059, 0.589, x + 0.42, y + 0.591, 0.68, "steel", yaw)
+    for dy in (0.07, 0.58):
+        for dx in (0.05, 0.4):
+            m.tube((x + dx, y + dy, 0.02), (x + dx, y + dy, 0.68), 0.0125, "steel", **foot)
+        if not far:
+            m.tube((x + 0.005, y + dy, 0.013), (x + 0.445, y + dy, 0.013), 0.0125, "steel.capped", yaw, whole=True)
+
+
+def chair(m, x, y, yaw, far, shift=(0.0, 0.0)):
+    if far:
+        m.box(x, y, 0.41, x + 0.38, y + 0.38, 0.43, "desk", yaw=yaw, turn=True, shift=shift)
+        m.box(x + 0.365, y + 0.01, 0.6, x + 0.378, y + 0.37, 0.79, "desk", "north south", yaw=yaw)
+    else:
+        m.slab(x, y, 0.41, x + 0.38, y + 0.38, 0.43, "desk", 0.045, yaw=yaw, shift=shift)
+        m.back(x + 0.355, y + 0.01, y + 0.37, 0.6, 0.79, 0.022, 0.011, "chair.back", yaw)
+    foot = {"yaw": yaw, "sides": 3 if far else 4}
+    for dy in (0.03, 0.35):
+        m.tube((x + 0.03, y + dy, 0.02), (x + 0.03, y + dy, 0.41), 0.0105, "steel", **foot)
+        m.tube((x + 0.33, y + dy, 0.02), (x + 0.352, y + dy, 0.77), 0.0105, "steel", **foot)
+        if not far:
+            m.tube((x, y + dy, 0.011), (x + 0.37, y + dy, 0.011), 0.0105, "steel.capped", yaw, whole=True)
+
+
+def desks(name, far):
     """Six rows of six, facing the blackboard with the windows on the left. The aisles between the
     columns are for walking: people brush past a desk, so its collider is narrower than its top."""
-    m = Module("classroom.desks")
-    jitter = random.Random(7)
+    m = Module(name)
+    m.eyes = EYES
+    jitter, pick = random.Random(7), random.Random(19)
     for row in range(6):
         for col in range(6):
             x, y = 2.5 + row * 0.92, 0.5 + col * 1.13
             yaw = (jitter.gauss(0, 1.3), x + 0.22, y + 0.32)
-            m.box(x, y, 0.68, x + 0.45, y + 0.65, 0.705, "desk", yaw=yaw)
-            m.box(x + 0.03, y + 0.05, 0.54, x + 0.42, y + 0.6, 0.555, "steel", yaw=yaw)
-            for dy in (0.04, 0.585):
-                for dx in (0.03, 0.395):
-                    m.box(x + dx, y + dy, 0.02, x + dx + 0.025, y + dy + 0.025, 0.68, "steel", "top bottom", yaw=yaw)
-                m.box(x, y + dy, 0, x + 0.45, y + dy + 0.025, 0.022, "steel", "bottom", yaw=yaw)
+            vary = lambda: (jitter.random(), jitter.random())
+            desk(m, x, y, yaw, far, vary())
             m.solid(x, y + 0.06, 0, x + 0.45, y + 0.59, 0.7)
-            pull = jitter.uniform(0.0, 0.06)
+            # A few were left as somebody got up.
+            hurry = jitter.random() < 0.12
+            pull = jitter.uniform(0.14, 0.2) if hurry else jitter.uniform(0.0, 0.06)
             m.solid(x + 0.45, y + 0.135, 0, x + 0.63 + pull, y + 0.515, 0.76)
-            x, y, yaw = x + 0.25 + pull, y + 0.135, (jitter.gauss(0, 2.5), x + 0.55, y + 0.32)
-            m.box(x, y, 0.41, x + 0.38, y + 0.38, 0.428, "desk", yaw=yaw)
-            m.box(x + 0.36, y + 0.01, 0.6, x + 0.375, y + 0.37, 0.78, "desk", yaw=yaw)
-            for dy in (0.015, 0.345):
-                m.box(x + 0.02, y + dy, 0.0, x + 0.04, y + dy + 0.02, 0.41, "steel", "top bottom", yaw=yaw)
-                m.box(x + 0.34, y + dy, 0.0, x + 0.36, y + dy + 0.02, 0.76, "steel", "bottom", yaw=yaw)
+            chair(m, x + 0.25 + pull, y + 0.135, (jitter.gauss(0, 9 if hurry else 2.5), x + 0.44 + pull, y + 0.325), far, vary())
+            if not far:
+                # Whose desk it is: a sticker at the upper right of whoever sits there.
+                k = (row * 5 + col * 3) % 14
+                m.print("names", (x + 0.075, y + 0.545, 0.707), 0.1, "up", 0.0735, part=(k / 14, (k + 1) / 14))
+            left = pick.random()
+            if left < 0.2:
+                m.print("page", (x + 0.36, y + 0.3, 0.7071), 0.36, "up", tilt=pick.uniform(-8, 8))
+                if not far:
+                    a = (pick.uniform(-30, 30), x + 0.2, y + 0.55)
+                    m.slab(x + 0.17, y + 0.5, 0.705, x + 0.23, y + 0.63, 0.735, pick.choice(("cloth.red", "bin.blue", "cloth.grey")), 0.02, yaw=a)
+            elif left < 0.4:
+                tilt = pick.uniform(-14, 14)
+                top = 0.714
+                m.slab(x + 0.12, y + 0.2, 0.705, x + 0.377, y + 0.382, top, "paper", 0.003, yaw=(tilt, x + 0.377, y + 0.291))
+                m.print(pick.choice(("textbook", "notebook")), (x + 0.377, y + 0.291, top + 0.002), 0.182, "up", 0.257, tilt=tilt)
+            if pick.random() < 0.28:
+                # A bag on the hook.
+                key = pick.choice(("cloth.navy", "cloth.navy", "black"))
+                m.slab(x + 0.06, y + 0.64, 0.26, x + 0.41, y + 0.72, 0.53, key, 0.03, yaw=yaw)
+                if not far:
+                    m.tube((x + 0.17, y + 0.68, 0.53), (x + 0.2, y + 0.655, 0.63), 0.006, "black", yaw, 3)
+                    m.tube((x + 0.3, y + 0.68, 0.53), (x + 0.27, y + 0.655, 0.63), 0.006, "black", yaw, 3)
+                    m.tube((x + 0.2, y + 0.655, 0.63), (x + 0.27, y + 0.655, 0.63), 0.006, "black", yaw, 3)
+    m.contact(2.2, 0.2, ROOM - 0.55, DEPTH - 0.1, 0.004, 1024)
     return m
+
+
+MODULES["classroom.desks"] = lambda: desks("classroom.desks", False)
+MODULES["classroom.desks.far"] = lambda: desks("classroom.desks.far", True)
 
 
 # --- art room: the shell of a classroom with other furniture ----------------------------------
@@ -425,7 +591,7 @@ def art_fit():
     """Blackboard, sinks along the back wall, shelves with plaster solids, pictures, easels."""
     m = Module("art.fit")
     w = 0.08
-    blackboard(m, w)
+    blackboard(m, w, False)
     curtains(m)
     m.box(1.1, 0.9, 0, 1.75, 2.3, 0.86, "wood", "bottom", solid=True)
     m.box(1.05, 0.85, 0.86, 1.8, 2.35, 0.89, "wood.dark")
@@ -539,6 +705,8 @@ def art_tables():
 def battens(name, places, axis, z, lit):
     """Twin-tube fluorescent battens. The lit tubes are their own module, shown while on."""
     m = Module(name)
+    # Always above everybody.
+    m.eyes = ((-60.0, -60.0, -8.0), (60.0, 60.0, 2.6))
     for x, y in places:
         half = (0.62, 0.11) if axis == "x" else (0.11, 0.62)
         if not lit:
@@ -547,7 +715,7 @@ def battens(name, places, axis, z, lit):
             # The glow covers the dark tube on every side.
             half = 0.593 if lit else 0.59
             start = (x - half, y + side, z - 0.075) if axis == "x" else (x + side, y - half, z - 0.075)
-            m.rod(start, axis, 2 * half, 0.0195 if lit else 0.016, "tube.on" if lit else "tube.off", 8)
+            m.rod(start, axis, 2 * half, 0.0195 if lit else 0.016, "tube.on" if lit else "tube.off", 6)
     return m
 
 
@@ -652,7 +820,7 @@ def stair_floor():
 @module("stair.slab")
 def stair_slab():
     m = Module("stair.slab")
-    m.box(0, FOOT, -0.2, BAY, DEPTH + 0.08, 0, "floor.vinyl", "north", solid=True)
+    m.box(0, FOOT, -0.2, BAY, DEPTH + 0.08, 0, "floor.vinyl", "north east", solid=True)
     m.box(LANES[1][0], FOOT - 0.002, -0.004, LANES[1][1], FOOT + 0.06, 0.003, "rubber", "bottom")
     return m
 
@@ -753,15 +921,104 @@ def site_ground():
     return m
 
 
+# Places in textures/far.png (textures/src/make.mjs, paintFar): x, y, w, h from its upper left.
+FAR = {
+    "trees": [(256 * i, 0, 256, 256) for i in range(4)],
+    "fronts": [(256 * i, 256, 256, 160) for i in range(3)],
+    "side": (768, 256, 256, 160),
+    "low": (0, 432, 256, 96),
+    "flats": (272, 432, 256, 192),
+    "roofs": [(544 + 160 * i, 432, 160, 96) for i in range(3)],
+}
+
+
+def drawn(m, place, corners, normals=None):
+    """A face with a part of far.png on it: lower left, lower right, upper right, upper left, or
+    without the last one."""
+    x, y, w, h = place
+    a, b, c, d = (x + 1) / 1024, (x + w - 1) / 1024, 1 - (y + h - 1) / 1024, 1 - (y + 1) / 1024
+    uvs = [(a, c), (b, c), (b, d), (a, d)] if len(corners) == 4 else [(a, d - 0.02), (b, d - 0.02), ((a + b) / 2, d - 0.01)]
+    m._face("far", corners, uvs, normals)
+
+
+@module("site.far")
+def site_far():
+    """What shows above the wall around the plot: fields, houses, trees, and hills behind them.
+    Nobody gets there."""
+    m = Module("site.far")
+    pick = random.Random(23)
+    x0, y0, x1, y1 = -90, -110, 110, 60
+    cx, cy, z = (x0 + x1) / 2, (y0 + y1) / 2, -0.3
+    m.eyes = ((x0, y0, 0.0), (x1, y1, 16.0))
+    m.box(-340, -340, z - 1, 360, y0, z, "far.field", "bottom north south east west")
+    m.box(-340, y1, z - 1, 360, 330, z, "far.field", "bottom north south east west")
+    m.box(-340, y0, z - 1, x0, y1, z, "far.field", "bottom north south east west")
+    m.box(x1, y0, z - 1, 360, y1, z, "far.field", "bottom north south east west")
+
+    def outside(low, high):
+        """A place some metres beyond the wall."""
+        away, side = pick.uniform(low, high), pick.random()
+        if side < 0.4:
+            return pick.uniform(x0 - 30, x1 + 30), y0 - away
+        if side < 0.7:
+            return pick.uniform(x0 - 30, x1 + 30), y1 + away
+        return (x0 - away if side < 0.85 else x1 + away), pick.uniform(y0, y1)
+
+    for _ in range(90):
+        x, y = outside(8, 75)
+        w, d, h = pick.uniform(3.5, 6), pick.uniform(3, 4.5), pick.choice((3.2, 5.8, 5.8, 6.2))
+        roof = pick.choice(FAR["roofs"])
+        flats = pick.random() < 0.12
+        if flats:
+            w, h = 2 * w, 2.2 * h
+        front = FAR["flats"] if flats else pick.choice(FAR["fronts"]) if h > 5 else FAR["low"]
+        side = front if flats else FAR["side"] if h > 5 else FAR["low"]
+        # North, south, east, west; hidden ones are left out like everywhere.
+        ring = [(x - w, y - d), (x + w, y - d), (x + w, y + d), (x - w, y + d)]
+        for k in range(4):
+            a, b = ring[k], ring[(k + 1) % 4]
+            drawn(m, side if k % 2 else front, [(*a, z), (*b, z), (*b, z + h), (*a, z + h)])
+        if flats:
+            m._face("cement", [(*p, z + h) for p in ring], ring)
+            continue
+        top, e, o = z + h + 1.9, w + 0.4, d + 0.5
+        drawn(m, roof, [(x - e, y - o, z + h), (x + e, y - o, z + h), (x + e, y, top), (x - e, y, top)])
+        drawn(m, roof, [(x + e, y + o, z + h), (x - e, y + o, z + h), (x - e, y, top), (x + e, y, top)])
+        drawn(m, side, [(x + w, y - d, z + h), (x + w, y + d, z + h), (x + w, y, top - 0.1)])
+        drawn(m, side, [(x - w, y + d, z + h), (x - w, y - d, z + h), (x - w, y, top - 0.1)])
+    for _ in range(90):
+        x, y = outside(3, 60)
+        w, h, tree = pick.uniform(2.4, 3.8), pick.uniform(5.2, 8.4), pick.choice(FAR["trees"])
+        a = pick.uniform(0, math.pi)
+        # Two pictures that cross, seen from both sides; lit alike, or the seam shows.
+        for turn in (a, a + math.pi / 2, a + math.pi, a + 1.5 * math.pi):
+            c, o = math.cos(turn), math.sin(turn)
+            foot = [(x - w * c, y - w * o), (x + w * c, y + w * o)]
+            corners = [(*foot[0], z), (*foot[1], z), (*foot[1], z + h), (*foot[0], z + h)]
+            drawn(m, tree, corners, [(0, 0, 1)] * 4)
+    n = 60
+    for radius, low, high, key in ((255, 9, 24, "far.hill"), (315, 24, 52, "far.hill.b")):
+        tops = [low + (high - low) * (0.5 + 0.32 * math.sin(5 * t) + 0.18 * math.sin(11 * t + radius)) for t in (2 * math.pi * i / n for i in range(n))]
+        ring = [(cx + radius * math.cos(2 * math.pi * i / n), cy + radius * math.sin(2 * math.pi * i / n)) for i in range(n)]
+        for i in range(n):
+            (ax, ay), (bx, by), (ta, tb) = ring[i], ring[(i + 1) % n], (tops[i], tops[(i + 1) % n])
+            m._face(key, [(bx, by, z), (ax, ay, z), (ax, ay, ta), (bx, by, tb)], [(0.4 * i + 0.4, 0), (0.4 * i, 0), (0.4 * i, ta / 60), (0.4 * i + 0.4, tb / 60)], [(0, 0, 1)] * 4)
+    return m
+
+
 def sign(text):
     """A room name plate that juts out over the corridor, readable from both ends."""
     m = Module("sign." + text)
-    y, z = DEPTH + 0.08, 2.32
+    y, z, high = DEPTH + 0.08, 2.32, 0.2
     # About 13 cm for every Japanese character, half of it for a Latin one.
     long = max(0.42, 0.1 + 0.13 * sum(1.0 if ord(c) > 0x2E80 else 0.55 for c in text))
-    m.box(-0.012, y, z, 0.012, y + long, z + 0.2, "steel.white")
-    for x, facing in ((-0.0135, "west"), (0.0135, "east")):
-        m.text(text, x, y + long / 2, z + 0.1, 0.13, "black", facing)
+    face = "letters." + text
+    surfaces.SURFACES[face] = surfaces.Surface(surfaces.picture(face, lettering(text, long, high, 0.13, 128), 0.45), 1.0)
+    x = 0.012
+    m.box(-x, y, z, x, y + long, z + high, "steel.white", "east west south")
+    uv = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    m._face(face, [(x, y, z), (x, y + long, z), (x, y + long, z + high), (x, y, z + high)], uv)
+    m._face(face, [(-x, y + long, z), (-x, y, z), (-x, y, z + high), (-x, y + long, z + high)], uv)
     return m
 
 
@@ -770,15 +1027,11 @@ def poster(name, path):
     image = bpy.data.images.load(path)
     w, h = image.size
     image.scale(512, round(512 * h / w / 4) * 4)
-    image.pack()
-    material = bpy.data.materials.new(name)
-    material.use_nodes = True
-    material.use_backface_culling = True
-    tree = material.node_tree
-    node = tree.nodes.new("ShaderNodeTexImage")
-    node.image = image
-    tree.links.new(node.outputs[0], tree.nodes["Principled BSDF"].inputs["Base Color"])
-    tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.65
+    w, h = image.size
+    pixels = np.empty(w * h * 4, np.float32)
+    image.pixels.foreach_get(pixels)
+    bpy.data.images.remove(image)
+    material = surfaces.picture(name, pixels.reshape(h, w, 4)[..., :3], 0.62)
     surfaces.SURFACES[name] = surfaces.Surface(material, 1.0)
     m = Module(name)
     a, b = 0.515 / 2, 0.728  # B2
@@ -829,7 +1082,11 @@ def main():
             kept = json.load(f)["modules"]
     for name, build in MODULES.items():
         if not only or name in only:
-            kept[name] = build().export(os.path.join(out, "mesh"))
+            texels, beside = OCCLUSION.get(name, (0, ()))
+            m = build()
+            kept[name] = m.export(os.path.join(out, "mesh"), texels, [(MODULES[n](), (x, 0, 0)) for n, x in beside])
+            if m.hidden:
+                print(f"KIT {name}: {m.hidden} triangles nobody can see left out")
     kept = {k: kept[k] for k in sorted(kept) if k in MODULES or (only and k.startswith("sign."))}
     with open(index, "w", encoding="utf-8", newline="\n") as f:
         json.dump({"bay": BAY, "storey": STOREY, "modules": kept}, f, ensure_ascii=False, indent=1)

@@ -5,7 +5,7 @@
   "parts": [
     { "mesh": "classroom.shell" },
     { "mesh": "classroom.fit" },
-    { "mesh": "classroom.desks" },
+    { "mesh": "classroom.desks", "far": "classroom.desks.far" },
     { "mesh": "door.slide", "at": [1.29, 0, -7.48], "solid": [0.93, 2.04, 0.034] },
     { "mesh": "door.slide", "at": [6.78, 0, -7.48], "solid": [0.93, 2.04, 0.034] },
     { "mesh": "poster.festival", "at": [0.09, 1.25, -6.5], "yaw": 90, "on": "bottom", "small": true }
@@ -14,6 +14,7 @@
     "fixture": "classroom.lamps",
     "light": { "at": [4.5, 2.9, -3.75], "size": [6.4, 5.4], "intensity": 3.0, "range": 8.0 }
   },
+  "daylight": { "at": [4.5, 1.72, -0.16], "size": [8.4, 1.7], "range": 10.5 },
   "sign": [0.3, 0, 0],
   "plate": "{id}",
   "arrive": { "at": [1.85, 0, -6.9], "yaw": 110 },

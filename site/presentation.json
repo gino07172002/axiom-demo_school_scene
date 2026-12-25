@@ -1,10 +1,12 @@
 {
   "spawn": { "at": [14.0, 0, -8.8], "yaw": -90 },
   "lamp_budget": 6,
+  "daylight_budget": 3,
   "times": [
     {
       "id": "morning", "name": "早晨", "lamps": false,
-      "sun": { "azimuth": 128, "altitude": 27, "color": [1.0, 0.92, 0.8], "intensity": 3.0 },
+      "sun": { "azimuth": 128, "altitude": 27, "color": [1.0, 0.9, 0.76], "intensity": 3.4 },
+      "daylight": { "color": [0.9, 0.96, 1.0], "intensity": 2.3 },
       "environment": {
         "ambient": { "mode": "gradient", "sky": [0.66, 0.72, 0.82], "equator": [0.62, 0.63, 0.64], "ground": [0.44, 0.4, 0.35], "intensity": 1.0 },
         "fog": { "color": [0.74, 0.82, 0.9], "density": 0.0022 },
@@ -12,6 +14,36 @@
         "post": {
           "antialiasing": "fxaa",
           "hdr": { "exposure": 1.0, "tonemap": "aces", "bloom": { "threshold": 1.4, "intensity": 0.18, "radius": 0.7 } },
+          "ssao": { "intensity": 1.0, "radius": 0.5, "bias": 0.025, "power": 1.5 }
+        }
+      }
+    },
+    {
+      "id": "noon", "name": "中午", "lamps": false,
+      "sun": { "azimuth": 182, "altitude": 46, "color": [1.0, 0.97, 0.92], "intensity": 3.1 },
+      "daylight": { "color": [0.95, 0.98, 1.0], "intensity": 3.0 },
+      "environment": {
+        "ambient": { "mode": "gradient", "sky": [0.7, 0.78, 0.9], "equator": [0.7, 0.71, 0.72], "ground": [0.5, 0.46, 0.4], "intensity": 1.05 },
+        "fog": { "color": [0.76, 0.85, 0.95], "density": 0.0016 },
+        "sky": { "mode": "procedural", "sun_size_degrees": 1.0, "atmosphere": 0.8, "ground_color": [0.44, 0.4, 0.34], "exposure": 1.1 },
+        "post": {
+          "antialiasing": "fxaa",
+          "hdr": { "exposure": 0.95, "tonemap": "aces", "bloom": { "threshold": 1.4, "intensity": 0.16, "radius": 0.7 } },
+          "ssao": { "intensity": 1.0, "radius": 0.5, "bias": 0.025, "power": 1.5 }
+        }
+      }
+    },
+    {
+      "id": "evening", "name": "黃昏", "lamps": false,
+      "sun": { "azimuth": 243, "altitude": 9, "color": [1.0, 0.5, 0.2], "intensity": 4.3 },
+      "daylight": { "color": [1.0, 0.66, 0.44], "intensity": 0.55 },
+      "environment": {
+        "ambient": { "mode": "gradient", "sky": [0.44, 0.42, 0.52], "equator": [0.62, 0.46, 0.38], "ground": [0.32, 0.25, 0.21], "intensity": 0.8 },
+        "fog": { "color": [0.95, 0.52, 0.28], "density": 0.0026 },
+        "sky": { "mode": "gradient", "zenith_color": [0.16, 0.22, 0.42], "horizon_color": [1.5, 0.62, 0.24], "ground_color": [0.3, 0.23, 0.19], "exponent": 0.75, "intensity": 1.0 },
+        "post": {
+          "antialiasing": "fxaa",
+          "hdr": { "exposure": 1.0, "tonemap": "aces", "bloom": { "threshold": 1.4, "intensity": 0.24, "radius": 0.7 } },
           "ssao": { "intensity": 1.0, "radius": 0.5, "bias": 0.025, "power": 1.5 }
         }
       }

@@ -2,6 +2,8 @@
 numpy, so the kit has no third-party textures and every surface can be regenerated.
 
 UVs are in metres multiplied by the surface's `scale` (texture repeats per metre)."""
+import os
+
 import bpy
 import numpy as np
 
@@ -42,9 +44,9 @@ def _normal(h, strength):
 
 
 def _image(name, rgb, data):
-    n = rgb.shape[0]
-    image = bpy.data.images.new(name, n, n, alpha=False, is_data=data)
-    px = np.ones((n, n, 4), np.float32)
+    h, w = rgb.shape[:2]
+    image = bpy.data.images.new(name, w, h, alpha=False, is_data=data)
+    px = np.ones((h, w, 4), np.float32)
     px[..., :3] = np.clip(rgb, 0, 1)
     image.pixels.foreach_set(px.ravel())
     image.pack()
@@ -60,6 +62,19 @@ class Surface:
         self.material, self.scale = material, scale
 
 
+def _cut_out(name, path, rough):
+    """What is drawn on nothing: the holes are cut out, not blended."""
+    m = _plain(name, (1, 1, 1), rough)
+    tree = m.node_tree
+    b, node, clip = tree.nodes["Principled BSDF"], tree.nodes.new("ShaderNodeTexImage"), tree.nodes.new("ShaderNodeMath")
+    node.image = bpy.data.images.load(path)
+    clip.operation = "ROUND"
+    tree.links.new(node.outputs[0], b.inputs["Base Color"])
+    tree.links.new(node.outputs[1], clip.inputs[0])
+    tree.links.new(clip.outputs[0], b.inputs["Alpha"])
+    return m
+
+
 def _textured(name, base, height, rough, metal, strength, ao, double=False):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -73,6 +88,12 @@ def _textured(name, base, height, rough, metal, strength, ao, double=False):
         node.image = image
         return node.outputs[0]
 
+    # KIT_FLAT=normal or roughness leaves one kind of picture out, to see what it does (A2-2).
+    without = os.environ.get("KIT_FLAT")
+    if without == "normal":
+        strength = 0
+    elif without == "roughness":
+        rough = 0.6
     n = base.shape[0]
     link(tex(_image(name + ".c", base, False)), bsdf.inputs["Base Color"])
     bump = tree.nodes.new("ShaderNodeNormalMap")
@@ -122,18 +143,94 @@ def _wood_floor():
     k = np.fft.fftfreq(n)
     streak = _unit(np.fft.ifft2(np.fft.fft2(grain) * np.exp(-(k[None, :] * 260) ** 2)).real)
     wear = noise(n, 11, 2, 4)
-    v = 0.80 + 0.17 * (tone - 0.5) + 0.32 * (streak - 0.5) + 0.12 * (wear - 0.5)
-    base = _srgb(158, 116, 82) * (v * (1 - 0.55 * gap))[..., None]
-    return _textured("floor.wood", base, streak * 0.25 - gap * 0.9, 0.36 + 0.22 * wear + 0.2 * gap, 0, 1.2, 1)
+    v = 0.92 + 0.19 * (tone - 0.5) + 0.10 * (streak - 0.5) + 0.12 * (wear - 0.5)
+    base = _srgb(168, 122, 82) * (v * (1 - 0.30 * gap))[..., None]
+    return _textured("floor.wood", base, streak * 0.07 - gap * 0.6, 0.30 + 0.26 * wear + 0.2 * gap, 0, 1.0, 1)
 
 
-def _grain_wood(name, rgb, rough, contrast=0.3):
-    n = 512
+def _figured_wood(name, rgb, rough, contrast, seed, n=1024, worn=0.0, rings=7):
+    """Sliced veneer along x: arches of the year rings, pores, and wear. The lines stay faint, or
+    they flicker from afar. GAP: E-01"""
+    yy, xx = np.mgrid[0:n, 0:n] / n
     k = np.fft.fftfreq(n)
-    g = np.random.default_rng(len(name)).standard_normal((n, n))
-    streak = _unit(np.fft.ifft2(np.fft.fft2(g) * np.exp(-(k[None, :] * 200) ** 2 - (k[:, None] * 5) ** 2)).real)
-    v = 0.9 + contrast * (streak - 0.5) + 0.08 * (noise(n, 21) - 0.5)
-    return _textured(name, _srgb(*rgb) * v[..., None], streak * 0.3, rough + 0.15 * streak, 0, 1.0, 1)
+    drift = noise(n, seed, 1, 3)
+    # Stretched along the grain.
+    f = np.fft.fft2(np.random.default_rng(seed).standard_normal((n, n)))
+    long = _unit(np.fft.ifft2(f * np.exp(-(k[None, :] * 420) ** 2 - (k[:, None] * 40) ** 2)).real)
+    fine = np.fft.ifft2(f * np.exp(-(k[None, :] * 110) ** 2 - (k[:, None] * 2.2) ** 2)).real
+    fine = np.clip(fine / fine.std(), -2.5, 2.5) / 5 + 0.5
+    # Short dark strokes, which are what the eye takes for wood from near.
+    g = np.fft.fft2(np.random.default_rng(seed + 1).standard_normal((n, n)))
+    pores = np.fft.ifft2(g * np.exp(-(k[None, :] * 34) ** 2 - (k[:, None] * 1.6) ** 2)).real
+    pores = np.clip(pores / pores.std() - 1.5, 0, 1.2) / 1.2
+    rings = (0.5 + 0.5 * np.sin(2 * np.pi * (rings * yy + 0.6 * rings * long + 0.25 * rings * drift))) ** 2
+    v = 1 + contrast * (0.7 * (0.5 - rings) + 0.25 * (long - 0.5) + 1.2 * (fine - 0.5) - 0.9 * pores)
+    v += 0.12 * (noise(n, seed + 3, 2, 2) - 0.5)
+    height, shine = 0.08 * fine - 0.22 * pores, rough + 0.06 * fine + 0.12 * pores + 0.10 * (drift - 0.5)
+    if worn:
+        rng = np.random.default_rng(seed + 9)
+        marks = np.zeros((n, n))
+        for _ in range(int(90 * worn)):
+            x, y, a, long_ = rng.random(), rng.random(), rng.uniform(0, np.pi), rng.uniform(0.02, 0.09)
+            t = np.linspace(0, 1, int(long_ * n * 1.5))
+            bend = rng.uniform(-0.3, 0.3)
+            px = ((x + long_ * t * np.cos(a + bend * t)) * n).astype(int) % n
+            py = ((y + long_ * t * np.sin(a + bend * t)) * n).astype(int) % n
+            marks[py, px] = np.maximum(marks[py, px], rng.uniform(0.3, 1) * np.sin(np.pi * t))
+        marks = np.clip(_blur(marks, 0.6) * 1.6, 0, 1)
+        rubbed = np.clip(noise(n, seed + 5, 3, 4) - 0.5, 0, 1) * 2
+        v += worn * (0.035 * marks - 0.05 * rubbed)
+        height, shine = height - 0.06 * marks, shine + 0.16 * marks - 0.12 * rubbed
+    return _textured(name, _srgb(*rgb) * v[..., None], height, shine, 0, 0.7, 1)
+
+
+def _capped_steel():
+    """A bar whose ends, at u = 0 and 1, sit in black caps."""
+    n = 128
+    u = np.mgrid[0:n, 0:n][1] / n
+    cap = np.clip((np.abs(u - 0.5) - 0.40) * 60, 0, 1)
+    a = noise(n, 103, 12, 6)
+    rgb = _srgb(164, 167, 167) * (1 + 0.05 * (a - 0.5))[..., None] * (1 - cap)[..., None] + _srgb(34, 34, 36) * cap[..., None]
+    return _textured("steel.capped", rgb, a, 0.4 + 0.3 * cap, 0.55 * (1 - cap), 0.25, 1)
+
+
+def _tray():
+    """The side of a steel tray, 0 to 1 over its length and height: a folded rim, a pressed panel
+    and its slots."""
+    n = 256
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    x, y = np.minimum(xx, 1 - xx) * 0.54, yy * 0.095
+    rim = np.clip((0.009 - np.minimum(y, 0.095 - y)) / 0.002, 0, 1)
+    press = np.minimum(np.minimum(x - 0.03, y - 0.020), 0.075 - y)
+    groove = np.exp(-((press / 0.0022) ** 2))
+    along = np.abs(((xx * 0.54 - 0.27) + 0.045) % 0.09 - 0.045)
+    inside = np.hypot(np.maximum(along - 0.024, 0), y - 0.0475) < 0.0055
+    slot = (inside & (np.abs(xx - 0.5) * 0.54 < 0.135)).astype(float)
+    a = noise(n, 104, 12, 5)
+    v = (1 + 0.05 * (a - 0.5) + 0.10 * rim - 0.16 * groove) * (1 - 0.82 * slot)
+    return _textured("steel.tray", _srgb(158, 162, 164) * v[..., None], 1.5 * rim - 2.0 * groove - 2.0 * slot, 0.34 + 0.1 * a, 0.55 * (1 - slot), 0.5, 1)
+
+
+def _screwed_wood():
+    """The board of a chair's back, 0 to 1 over its width and height, with its screws."""
+    n = 512
+    m = _figured_wood("chair.back", (226, 206, 168), 0.36, 0.12, 231, n, 0.5)
+    node = next(x for x in m.node_tree.nodes if x.type == "TEX_IMAGE" and x.image.name.startswith("chair.back.c"))
+    px = np.empty(n * n * 4, np.float32)
+    node.image.pixels.foreach_get(px)
+    px = px.reshape(n, n, 4)
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    for x in (0.07, 0.93):
+        for y in (0.3, 0.7):
+            r = np.hypot((xx - x) * 0.36, (yy - y) * 0.19)
+            for size, tone in ((0.0085, 0.30), (0.0065, 0.62)):
+                k = np.clip((size - r) / 0.0012, 0, 1)[..., None]
+                px[..., :3] = px[..., :3] * (1 - k) + tone * k
+            slot = (np.abs((yy - y) * 0.19) < 0.0009) & (r < 0.005)
+            px[slot, :3] = 0.25
+    node.image.pixels.foreach_set(px.ravel())
+    node.image.pack()
+    return m
 
 
 def _mottled(name, rgb, contrast, rough, strength, seed, size=512, metal=0, first=4):
@@ -163,8 +260,8 @@ def _ceiling_board():
     worm = np.clip(noise(n, 41, 24, 2) - 0.68, 0, 1) * 2.2
     joint = np.clip(1.3 - np.minimum((yy * 2) % 1, 1 - (yy * 2) % 1) / 2 * n, 0, 1)
     joint = np.maximum(joint, np.clip(1.3 - np.minimum(xx, 1 - xx) * n, 0, 1))
-    v = 1 - 0.16 * worm - 0.22 * joint
-    return _textured("ceiling.board", _srgb(232, 230, 222) * v[..., None], -worm - joint, 0.93, 0, 0.8, 1)
+    v = 1 - 0.09 * worm - 0.12 * joint
+    return _textured("ceiling.board", _srgb(238, 237, 232) * v[..., None], -worm - joint, 0.93, 0, 0.3, 1)
 
 
 def _vinyl():
@@ -177,8 +274,29 @@ def _vinyl():
 def _sand():
     n = 1024
     a, b = noise(n, 61, 60, 3), noise(n, 62, 2, 5)
-    v = 1 + 0.16 * (a - 0.5) + 0.07 * (b - 0.5)
-    return _textured("ground.sand", _srgb(176, 158, 130) * v[..., None], a * 0.5 + b * 0.3, 0.94, 0, 1.4, 1)
+    v = 1 + 0.06 * (a - 0.5) + 0.10 * (b - 0.5)
+    return _textured("ground.sand", _srgb(176, 158, 130) * v[..., None], a * 0.5 + b * 0.3, 0.94, 0, 0.6, 1)
+
+
+def load(path):
+    image = bpy.data.images.load(path)
+    w, h = image.size
+    px = np.empty(w * h * 4, np.float32)
+    image.pixels.foreach_get(px)
+    bpy.data.images.remove(image)
+    # Half the size: finer print only flickers, for want of mip levels. GAP: E-01
+    return px.reshape(h // 2, 2, w // 2, 2, 4).mean((1, 3))[..., :3]
+
+
+def picture(name, rgb, rough):
+    """What is printed or painted, with the relief of paper; `rgb` has its rows from below."""
+    n = 256
+    grain = noise(n, 91, 32, 3)
+    m = _textured(name, np.ones((n, n, 3), np.float32), grain, rough + 0.1 * (grain - 0.5), 0, 0.25, 1)
+    node = next(x for x in m.node_tree.nodes if x.type == "TEX_IMAGE" and x.image.name.startswith(name + ".c"))
+    bpy.data.images.remove(node.image)
+    node.image = _image(name + ".c", rgb, False)
+    return m
 
 
 def build():
@@ -188,32 +306,47 @@ def build():
     add("floor.wood", _wood_floor(), 0.5)
     add("floor.vinyl", _vinyl(), 0.5)
     add("ceiling.board", _ceiling_board(), 1 / 0.9)
-    add("plaster", _mottled("plaster", (228, 224, 212), 0.03, 0.82, 0.25, 71), 0.6)
+    add("plaster", _mottled("plaster", (234, 231, 222), 0.03, 0.82, 0.25, 71), 0.6)
     add("wainscot", _mottled("wainscot", (176, 190, 176), 0.03, 0.55, 0.2, 73), 0.6)
     add("concrete", _concrete_paint(), 1 / 1.8)
     add("cement", _mottled("cement", (158, 154, 146), 0.12, 0.9, 0.9, 75), 0.5)
     add("terrazzo", _mottled("terrazzo", (168, 163, 152), 0.22, 0.42, 0.4, 77, first=48), 0.8)
-    add("wood", _grain_wood("wood", (196, 150, 98), 0.42), 1.0)
-    add("wood.dark", _grain_wood("wood.dark", (128, 88, 54), 0.45), 1.0)
+    add("wood", _figured_wood("wood", (190, 150, 106), 0.42, 0.15, 201, 512, rings=4), 1.6)
+    add("wood.dark", _figured_wood("wood.dark", (122, 88, 60), 0.42, 0.17, 211, 512, rings=4), 1.6)
     # Pale laminate: desks stand out from the floor.
-    add("desk", _grain_wood("desk", (232, 214, 178), 0.38, 0.12), 1.0)
+    add("desk", _figured_wood("desk", (222, 200, 160), 0.34, 0.14, 221, 1024, 1.0, rings=4), 1.5)
+    add("chair.back", _screwed_wood(), 1.0)
+    add("steel.tray", _tray(), 1.0)
+    add("steel.capped", _capped_steel(), 1.0)
     add("ground.sand", _sand(), 0.25)
     add("asphalt", _mottled("asphalt", (92, 91, 90), 0.3, 0.92, 2.4, 81, first=40), 0.5)
     add("curtain", _mottled("curtain", (229, 219, 194), 0.03, 0.95, 0.2, 83, first=60), 1.0)
     SURFACES["curtain"].material.use_backface_culling = False
-    add("alu", _plain("alu", (0.76, 0.76, 0.75), 0.42, 0.5))
-    add("steel", _plain("steel", (0.42, 0.43, 0.44), 0.42, 0.85))
-    add("steel.white", _plain("steel.white", (0.88, 0.88, 0.85), 0.45))
-    add("paint.door", _plain("paint.door", (0.80, 0.77, 0.67), 0.5))
-    add("paint.green", _plain("paint.green", (0.33, 0.47, 0.42), 0.5))
-    add("rubber", _plain("rubber", (0.30, 0.28, 0.26), 0.85))
+    add("alu", _mottled("alu", (196, 197, 196), 0.05, 0.4, 0.25, 101, 128, metal=0.6, first=12), 2.0)
+    add("steel", _mottled("steel", (158, 162, 164), 0.06, 0.3, 0.25, 103, 128, metal=0.55, first=12), 2.0)
+    add("steel.white", _mottled("steel.white", (226, 226, 219), 0.03, 0.45, 0.2, 105, 128, first=12), 2.0)
+    add("paint.door", _mottled("paint.door", (206, 198, 174), 0.04, 0.5, 0.25, 107, 128, first=12), 2.0)
+    add("paint.green", _mottled("paint.green", (84, 120, 107), 0.05, 0.5, 0.25, 109, 128, first=12), 2.0)
+    add("rubber", _mottled("rubber", (77, 72, 67), 0.1, 0.85, 0.5, 111, 128, first=12), 2.0)
     add("chalkboard", _mottled("chalkboard", (58, 98, 80), 0.10, 0.72, 0.2, 85), 0.35)
     add("felt", _mottled("felt", (104, 128, 98), 0.12, 0.96, 0.8, 87, first=60), 1.0)
-    add("paper", _plain("paper", (0.93, 0.92, 0.88), 0.9))
-    add("red", _plain("red", (0.72, 0.12, 0.10), 0.5))
-    add("black", _plain("black", (0.05, 0.05, 0.05), 0.4))
-    add("glass", _plain("glass", (0.78, 0.88, 0.88), 0.05, alpha=0.16))
+    add("paper", _mottled("paper", (237, 235, 225), 0.02, 0.9, 0.15, 113, 128, first=12), 2.0)
+    add("red", _mottled("red", (176, 38, 32), 0.05, 0.5, 0.2, 115, 128, first=12), 2.0)
+    add("black", _mottled("black", (44, 44, 47), 0.1, 0.5, 0.3, 117, 128, first=12), 2.0)
+    add("glass", _plain("glass", (0.78, 0.88, 0.88), 0.05, alpha=0.11))
     add("glass.frost", _plain("glass.frost", (0.88, 0.92, 0.91), 0.55, alpha=0.62))
     add("tube.off", _plain("tube.off", (0.86, 0.87, 0.86), 0.3))
     add("tube.on", _plain("tube.on", (1.0, 0.98, 0.93), 0.3, emission=9.0))
+    add("cloth.navy", _mottled("cloth.navy", (54, 66, 98), 0.12, 0.82, 0.8, 121, 256, first=48), 1.5)
+    add("cloth.red", _mottled("cloth.red", (142, 52, 48), 0.12, 0.85, 0.8, 123, 256, first=48), 1.5)
+    add("cloth.grey", _mottled("cloth.grey", (118, 122, 126), 0.12, 0.88, 0.8, 125, 256, first=48), 1.5)
+    add("bin.blue", _mottled("bin.blue", (62, 104, 150), 0.04, 0.5, 0.2, 127, 128, first=12), 2.0)
+    textures = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "textures")
+    # Beyond the wall around the plot, too far away for a relief.
+    add("far", _cut_out("far", os.path.join(textures, "far.png"), 0.95))
+    add("far.field", _plain("far.field", (0.45, 0.47, 0.36), 1.0))
+    add("far.hill", _mottled("far.hill", (74, 98, 78), 0.42, 1.0, 0, 131, 256, first=14))
+    add("far.hill.b", _mottled("far.hill.b", (92, 112, 106), 0.2, 1.0, 0, 133, 256, first=14))
+    add("prints", picture("prints", load(os.path.join(textures, "prints.png")), 0.82))
+    add("board", picture("board", load(os.path.join(textures, "board.png")), 0.7))
     return SURFACES

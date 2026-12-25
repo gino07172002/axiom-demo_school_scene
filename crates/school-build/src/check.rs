@@ -74,6 +74,9 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
     for (i, mesh) in s.campus.ground.iter().enumerate() {
         module(s, p, mesh, CAMPUS, format!("ground[{i}]"));
     }
+    for (i, mesh) in s.campus.backdrop.iter().enumerate() {
+        module(s, p, mesh, CAMPUS, format!("backdrop[{i}]"));
+    }
     for name in ["base.bay", "base.west", "base.east", "end.west", "end.east", "roof.bay", "roof.west", "roof.east"] {
         module(s, p, name, CAMPUS, "buildings".into());
     }
@@ -133,6 +136,9 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
         module(s, p, &room.facade, &file, "facade".into());
         for (i, part) in room.parts.iter().enumerate() {
             module(s, p, &part.mesh, &file, format!("parts[{i}].mesh"));
+            if let Some(far) = &part.far {
+                module(s, p, far, &file, format!("parts[{i}].far"));
+            }
             let solid = part.solid.map_or(true, |v| v.iter().all(|v| *v > 0.0));
             p.check(solid, &file, format!("parts[{i}].solid"), || "every size must be positive".into());
         }
@@ -146,6 +152,7 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
         if let Some(lamps) = &room.lamps {
             self::lamps(s, p, &file, lamps);
         }
+        window(p, &file, room.daylight.as_ref());
         uses(s, p, &file, "use", &room.uses, room.lamps.is_some());
         if let Some(roof) = &room.roof {
             p.check(room.stairs, &file, "roof", || "only a room with stairs leads to the roof".into());
@@ -154,6 +161,7 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
         }
     }
     self::lamps(s, p, CORRIDORS, &s.corridors.lamps);
+    window(p, CORRIDORS, s.corridors.daylight.as_ref());
     for (name, kind) in &s.corridors.kinds {
         module(s, p, &kind.mesh, CORRIDORS, format!("kinds.{name}.mesh"));
         uses(s, p, CORRIDORS, &format!("kinds.{name}.use"), &kind.uses, true);
@@ -181,6 +189,11 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
     for (field, id) in [("music", &s.sounds.music), ("steps", &s.sounds.steps)] {
         p.check(s.sounds.clips.contains_key(id), SOUNDS, field, || format!("there is no clip {id}"));
     }
+}
+
+fn window(p: &mut Problems, file: &str, window: Option<&crate::describe::Window>) {
+    let ok = window.map_or(true, |w| w.size.iter().chain([&w.range]).all(|v| *v > 0.0));
+    p.check(ok, file, "daylight", || "size and range must be positive".into());
 }
 
 fn floor(s: &Source, p: &mut Problems, file: &str, floor: &crate::describe::Floor) {

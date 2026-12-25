@@ -49,6 +49,17 @@ site/floors/a-2f.json: bays: the floor is 7 bays wide and the one below it (A-1F
 
 複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/kit.py`,那裡每個 `@module` 函式產生一個 GLB;新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
 
+房型還有兩個選填欄位:
+
+- `daylight`:從窗戶照進來的天光,`{ "at": 窗中心, "size": [寬, 高], "range": 照多遠 }`。顏色與強度由時段決定(`site/presentation.json` 的 `daylight`),夜晚沒有。同時最多亮 `daylight_budget` 個窗。
+- 模型的 `far`:離房間 4 m 以上時換成的低面數替身,例如 `{ "mesh": "classroom.desks", "far": "classroom.desks.far" }`。
+
+只想換模型的樣子,改 `blender/kit.py` 裡同名的函式,或直接換掉 `content/campus/mesh` 的 GLB:所有同型房間會一起變。減面的做法見 [TRIANGLES.md](TRIANGLES.md)。
+
+## 換海報、通知、板書、遠景
+
+這些是排版出來的貼圖,內容都在 `textures/src/make.mjs`(HTML 與 Canvas)。改完執行 `node textures/src/make.mjs`(需要 Chrome 或 Edge),再執行 `.\scripts\build.ps1 -Kit`。圍牆外的街景由 `site/campus.json` 的 `backdrop` 指定。
+
 ## 建置時會檢查什麼
 
 - 樓層比下一層寬或窄、上下層樓梯對不上、沒有樓梯
@@ -59,4 +70,4 @@ site/floors/a-2f.json: bays: the floor is 7 bays wide and the one below it (A-1F
 - 面數、顯存、反射探針超過上限(實際數字在 `content/campus/report.json`)
 - 找不到的房間、模型、音效、燈組、導覽房間,以及重複的 id
 
-驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、加到四層樓、加一棟建物並走一遍,再確認 20 種錯誤都被拒絕。
+驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、加到四層樓、加一棟建物並走一遍,只換一個模型檔,再確認 23 種錯誤都被拒絕。

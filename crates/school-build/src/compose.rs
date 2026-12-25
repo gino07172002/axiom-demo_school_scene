@@ -1,12 +1,12 @@
 //! Places the kit's modules and writes the world.
 use crate::{
     check::{floor_file, room_file, Block, Problems, CAMPUS, CORRIDORS, PRESENTATION},
-    describe::{Bay, Building, Floor, Lamps, Placed, Room, Source, UsePart},
+    describe::{Bay, Building, Floor, Lamps, Placed, Room, Source, UsePart, Window},
 };
 use anyhow::{ensure, Context, Result};
 use glam::{Quat, Vec3};
 use school_schema::{
-    Area, Collider, Interact, LampGroup, Look, Place, Pose, Shot, Site, Use, CAMERA, CAPABILITY,
+    Area, Collider, Daylight, Distant, Interact, LampGroup, Look, Place, Pose, Shot, Site, Use, CAMERA, CAPABILITY,
     INTERACT, SITE, STEPS, SUN, SYSTEM,
 };
 use serde_json::{json, Map, Value};
@@ -124,9 +124,12 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
             places: vec![],
             colliders: vec![],
             lamps: vec![],
+            daylights: vec![],
+            distant: vec![],
             times: p.times.clone(),
             tour: vec![],
             lamp_budget: p.lamp_budget,
+            daylight_budget: p.daylight_budget,
             bounds: BTreeMap::new(),
         },
         groups: BTreeMap::new(),
@@ -138,6 +141,9 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
     };
     for mesh in &source.campus.ground {
         c.place(format!("ground/{mesh}"), mesh, Frame::new([0.0; 3], 0.0), true)?;
+    }
+    for mesh in &source.campus.backdrop {
+        c.place(format!("backdrop/{mesh}"), mesh, Frame::new([0.0; 3], 0.0), false)?;
     }
     for (placed, (building, floors)) in source.campus.buildings.iter().zip(&source.buildings) {
         c.building(placed, building, floors)?;
@@ -262,7 +268,16 @@ impl<'a> Composer<'a> {
                     rotation: (!place.turn.is_near_identity()).then(|| place.rotation()),
                 });
             }
+            if let Some(mesh) = &part.far {
+                let far = format!("{name}-far");
+                let visual = self.mesh(&far, mesh, !part.small)?;
+                self.entity(far.clone(), json!({"core.transform": place.transform(), "render.static_mesh": visual}))?;
+                self.site.distant.push(Distant { area: id.clone(), near: name.clone(), far });
+            }
             self.place(name, &part.mesh, place, !part.small)?;
+        }
+        if let Some(window) = &room.daylight {
+            self.daylight(&id, window, at.child(window.at, 0.0), window.size[0])?;
         }
         for i in 0..room.bays {
             let place = at.child([i as f32 * self.source.kit.bay, 0.0, 0.0], 0.0);
@@ -321,6 +336,11 @@ impl<'a> Composer<'a> {
             }
         }
         let length = first as f32 * bay;
+        if let Some(window) = &source.corridors.daylight {
+            let [x, y, z] = window.at;
+            let at = frame.child([length / 2.0 + x, y, z], 180.0);
+            self.daylight(&corridor, window, at, length - bay + window.size[0])?;
+        }
         let name = format!("{} 走廊", floor.name);
         self.area(&corridor, &name, "corridor", &floor.id, frame, [0.0, -0.3, -10.0], [length, 3.4, -7.5]);
         self.origins.insert(format!("{corridor} lamps"), Origin { file: file.into(), field: "bays".into() });
@@ -497,6 +517,22 @@ impl<'a> Composer<'a> {
             )?;
         }
         Ok(())
+    }
+
+    /// The plugin gives it the colour and strength of the time of day.
+    fn daylight(&mut self, area: &str, window: &Window, at: Frame, width: f32) -> Result<()> {
+        let light = format!("{area}/daylight");
+        self.site.daylights.push(Daylight { light: light.clone(), area: area.to_owned() });
+        self.entity(
+            light,
+            json!({
+                "core.transform": at.transform(),
+                "render.light": {
+                    "kind": "area", "intensity": 1.0, "range": window.range,
+                    "area": {"shape": "rect", "size": [width, window.size[1]]}
+                }
+            }),
+        )
     }
 
     fn usable(&mut self, id: &str, own: &str, corridor: &str, part: &UsePart, at: Frame, from: Origin) -> Result<()> {

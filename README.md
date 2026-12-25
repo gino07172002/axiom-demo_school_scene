@@ -6,9 +6,16 @@
 
 ![標題畫面](docs/images/title.jpg)
 
-| 早晨 | 夜晚 |
+同一間教室的四個時段:
+
+| 早晨 | 中午 |
 |---|---|
-| ![早晨的教室](docs/images/classroom-morning.jpg) | ![夜晚開燈的教室](docs/images/classroom-night.jpg) |
+| ![早晨的教室](docs/images/classroom-morning.jpg) | ![中午的教室](docs/images/classroom-noon.jpg) |
+| **黃昏** | **夜晚** |
+| ![黃昏的教室](docs/images/classroom-evening.jpg) | ![夜晚開燈的教室](docs/images/classroom-night.jpg) |
+
+| 走廊 | 校舍 |
+|---|---|
 | ![早晨的走廊](docs/images/corridor-morning.jpg) | ![夜晚的校舍](docs/images/facade-night.jpg) |
 
 準心指到能用的東西時,右下角出現提示:
@@ -19,12 +26,15 @@
 
 ## 目前進度
 
-里程碑 M2:一棟兩層校舍的西段(4 間教室、走廊、樓梯、後門、可上去的屋頂)。能走、能開門、能開關燈,有早晨與夜晚兩個時段。校舍由描述檔組成:換一間房間只要改一個字,寫錯時建置會拒絕並指出位置,見 [怎麼改校舍](docs/EXTENDING.md)。其餘房間、樹木、另外兩個時段與隱密空間在後續里程碑,見 [計畫](docs/plan-school.md)。
+里程碑 M3:一棟兩層校舍的西段(4 間教室、走廊、樓梯、後門、可上去的屋頂),其中教室已做到最終品質,是之後所有房間的樣板。能走、能開門、能開關燈,有早晨、中午、黃昏、夜晚四個時段。校舍由描述檔組成:換一間房間只要改一個字,寫錯時建置會拒絕並指出位置,見 [怎麼改校舍](docs/EXTENDING.md)。其餘房間、操場設施、植栽與隱密空間在後續里程碑,見 [計畫](docs/plan-school.md)。
+
+整個校園約 5.2 萬個三角形,做法見 [怎麼減面而不改變畫面](docs/TRIANGLES.md)。
 
 已知問題:
 
 - 效能還沒確認達標。在 GeForce MX150 筆電、1440×900 下,機器涼的時候約 28–38 FPS;GPU 過熱降頻(1480 MHz 降到 139 MHz)時會掉到 5–10 FPS。目標是 1805×950 下每格 33 ms 以內,全速下還沒量到,由降頻時的數據換算,最重的教室夜景約 33 ms,低畫質約 15 ms。標題畫面可切到低畫質(關閉環境光遮蔽、燈光減半)。
 - 燈光會穿牆(引擎還沒有局部光的陰影),目前只讓同一層樓的燈發光來遮掩。
+- 太陽低的時候(早晨、黃昏),樓梯間的牆角有一條極細的亮線(引擎的陰影偏移,E-24);教室的時鐘四個時段都停在 4 點半。
 
 ## 操作
 
@@ -42,7 +52,7 @@
 
 ## 建置
 
-需要 Windows、Rust(`x86_64-pc-windows-gnu`)、Node 24 與 Blender 4.5。
+需要 Windows、Rust(`x86_64-pc-windows-gnu`)、Node 24 與 Blender 4.5。重做印刷品貼圖另外需要 Chrome 或 Edge。
 
 引擎以 commit 釘在 `Cargo.toml`,cargo 會自己從 GitHub 抓。第一次要編整個引擎,在作者的電腦上約 12–25 分鐘。
 
@@ -50,11 +60,12 @@
 
 ```powershell
 node audio/render.mjs          # 音樂與音效(約 1 分鐘)
-scripts/build.ps1 -Kit         # Blender 模組與世界(約 20 秒)
+scripts/build.ps1 -Kit         # Blender 模組與世界(約 1.5 分鐘)
 cargo run -p school-app        # 開始玩
 scripts/verify.ps1             # 不開視窗,自動走一遍樓梯到屋頂、門、開關、後門、桌間走道
 scripts/shots.ps1              # 固定機位截圖
 node acceptance/coplanar.mjs   # 找出會閃爍的重疊表面
+node acceptance/materials.mjs  # 檢查每種材質的貼圖,更新 docs/MATERIALS.md
 acceptance/extend.ps1          # 在副本上換房間、加樓層、加一棟並走一遍,再確認寫錯會被拒絕
 acceptance/live.ps1            # 操作真實視窗並截圖
 acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
@@ -74,6 +85,7 @@ acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 | 改某種房間裡的門、燈、開關、擺設 | `kit/rooms/*.json` |
 | 換某個模組的模型 | `blender/kit.py` 裡同名的函式,再跑 `scripts/build.ps1 -Kit -Only 名稱` |
 | 改材質 | `blender/surfaces.py` |
+| 改海報、通知、板書、窗外街景 | `textures/src/make.mjs`,執行後再跑 `scripts/build.ps1 -Kit` |
 | 改時段、導覽路線、出生點 | `site/presentation.json` |
 | 換音樂或音效 | `audio/` 放同名的 WAV,或改 `audio/sounds.json` |
 
@@ -84,6 +96,8 @@ acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 - [研究:對標學校與尺寸依據](docs/RESEARCH.md)
 - [設計與里程碑](docs/plan-school.md)
 - [驗收標準](docs/ACCEPTANCE.md)
+- [怎麼減面而不改變畫面](docs/TRIANGLES.md)
+- [材質表](docs/MATERIALS.md)
 - [引擎與 UI 的功能缺口](docs/ENGINE-GAPS.md)
 - [工作紀錄](WORKLOG.md)
 
@@ -91,5 +105,5 @@ acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 
 - 模型、材質:本 repo 的 Blender 與 NumPy 腳本產生,沒有第三方貼圖。
 - 音樂:Gemini(`agy -p`)作曲的樂譜 [after_class.json](audio/score/after_class.json),由 `audio/render.mjs` 算繪。
-- 海報:codex 生成。
+- 文化祭海報:codex 生成。其他張貼物、板書、書背與街景:本 repo 的 [make.mjs](textures/src/make.mjs) 用 HTML 與 Canvas 排版,印刷品與板書已進版控。
 - 門牌與校訓的字形:BIZ UDGothic,只輸出用到的字的外框。

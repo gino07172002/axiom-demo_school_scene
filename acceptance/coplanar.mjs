@@ -114,6 +114,8 @@ for (const [key, list] of planes) {
     const a = list[i];
     for (let j = i + 1; j < list.length && list[j].d - a.d < GAP; j++) {
       const b = list[j];
+      // A stand-in for the distance is never drawn together with what it stands for.
+      if (a.mesh !== b.mesh && a.mesh.replace(/\.far$/, "") === b.mesh.replace(/\.far$/, "")) continue;
       if (a.name === b.name || [0, 1].some((m) => a.hi[m] <= b.lo[m] || b.hi[m] <= a.lo[m])) continue;
       const shared = clip(a.flat, b.flat);
       const s = shared.length > 2 ? area(shared) : 0;

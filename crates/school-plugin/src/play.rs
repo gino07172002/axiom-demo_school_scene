@@ -13,11 +13,17 @@ use glam::{Mat4, Quat, Vec3};
 use rapier3d::prelude::ColliderHandle;
 use school_schema::{Interact, Site, Use, CAMERA, INTERACT, SITE, STEPS, SUN};
 use serde_json::{json, Value};
-use std::{any::Any, cmp::Ordering, collections::{BTreeMap, HashMap}};
+use std::{any::Any, cell::Cell, cmp::Ordering, collections::{BTreeMap, HashMap}};
 
 const REACH: f32 = 2.2;
 /// Seconds of a tour shot that are spent fading in and, again, fading out.
 const FADE: f32 = 0.7;
+/// Metres from a room at which its things are replaced by simpler ones.
+const FAR: f32 = 4.0;
+/// Half the width of what the sun's shadow covers around a room.
+const ROOM_SHADOW: f32 = 13.0;
+/// The engine bakes two probes in each picture.
+const WIDE: u32 = 20;
 /// How long the environment takes to change to another time of day.
 const DUSK: f32 = 2.0;
 /// While the light changes, the probes are baked this often, in seconds.
@@ -105,6 +111,8 @@ pub struct Play {
     held: BTreeMap<&'static str, bool>,
     /// Seconds for which the light still changes, and the probes with it.
     rebake: Option<f32>,
+    /// Pictures that are still drawn with the wide shadow the probes need.
+    wide: Cell<u32>,
 }
 
 impl Play {
@@ -136,8 +144,14 @@ impl Play {
                 amount: 0.0,
             });
         }
-        for id in site.lamps.iter().flat_map(|g| g.lit.iter().chain(g.lights.iter().map(|l| &l.0))) {
-            ensure!(state.compiled.indices.contains_key(id), "unknown lamp entity {id}");
+        let lamps = site.lamps.iter().flat_map(|g| g.lit.iter().chain(g.lights.iter().map(|l| &l.0)));
+        let windows = site.daylights.iter().map(|d| (&d.light, &d.area));
+        let distant = site.distant.iter().flat_map(|d| [(&d.near, &d.area), (&d.far, &d.area)]);
+        for id in lamps.chain(windows.clone().map(|w| w.0)).chain(distant.clone().map(|d| d.0)) {
+            ensure!(state.compiled.indices.contains_key(id), "{SITE} names an unknown entity {id}");
+        }
+        for (id, area) in windows.chain(distant) {
+            ensure!(site.areas.iter().any(|a| a.id == *area), "{id} belongs to an unknown area {area}");
         }
         let slot = |id: &str| state.compiled.indices.get(id).copied().with_context(|| format!("no entity {id}"));
         let sun_slot = slot(SUN)?;
@@ -165,6 +179,7 @@ impl Play {
             bounds,
             held: BTreeMap::new(),
             rebake: None,
+            wide: Cell::new(WIDE),
             site,
         };
         play.apply_time(state)?;
@@ -183,6 +198,13 @@ impl Play {
         let light = state.compiled.entities[self.sun_slot].light.as_mut();
         let light = light.context("the sun needs render.light")?;
         (light.color, light.intensity) = (time.sun.color, time.sun.intensity);
+        if let Some(sky) = time.daylight {
+            for window in &self.site.daylights {
+                let light = state.compiled.entities[state.compiled.indices[&window.light]].light.as_mut();
+                let light = light.with_context(|| format!("{} needs render.light", window.light))?;
+                (light.color, light.intensity) = (sky.color, sky.intensity);
+            }
+        }
         self.lamps.fill(time.lamps);
         Ok(())
     }
@@ -263,6 +285,24 @@ impl Play {
         };
         for (n, (_, id)) in near.into_iter().enumerate() {
             changed |= set_enabled(state, id, n < budget)?;
+        }
+        let distance = |id: &str| self.site.areas.iter().find(|a| a.id == *id).map_or(f32::MAX, |a| a.distance(eye.to_array()));
+        let mut near: Vec<(f32, &str, bool)> = vec![];
+        for window in &self.site.daylights {
+            let floor = self.site.areas.iter().find(|a| a.id == window.area).map(|a| &a.floor);
+            let shines = self.site.times[self.time].daylight.is_some() && here.map_or(true, |a| Some(&a.floor) == floor);
+            near.push((distance(&window.area), &window.light, shines));
+        }
+        near.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal)).then(a.1.cmp(b.1)));
+        for (n, (_, id, shines)) in near.into_iter().enumerate() {
+            changed |= set_enabled(state, id, shines && n < self.site.daylight_budget)?;
+        }
+        for thing in &self.site.distant {
+            // A little further back than there, so that it does not flicker at the border.
+            let was_far = state.disabled_entities.contains(&thing.near);
+            let far = distance(&thing.area) > if was_far { FAR - 0.5 } else { FAR };
+            set_enabled(state, &thing.near, !far)?;
+            set_enabled(state, &thing.far, far)?;
         }
         if changed {
             self.rebake = Some(self.rebake.unwrap_or(0.0).max(0.1));
@@ -375,6 +415,7 @@ impl Play {
             let before = (*left / REBAKE).ceil();
             *left -= FIXED_DT;
             if (*left / REBAKE).ceil() < before {
+                self.wide.set(WIDE);
                 state.queue_call("render", "bake_probes", json!({}))?;
             }
             if *left <= 0.0 {
@@ -518,6 +559,16 @@ impl RuntimeSystem for Play {
         (view.eye, view.forward, view.up) = (eye, forward, Vec3::Y);
         if let Some(fov) = fov {
             view.camera.projection = axiom_core::Projection::Perspective { fov_degrees: fov };
+        }
+        // The one shadow picture is spread over the room the viewer is in and what shows through
+        // its doors. While probes are baked it covers all rooms, or the sun would shine into
+        // those outside of it. GAP: E-14
+        let left = self.wide.get();
+        self.wide.set(left.saturating_sub(1));
+        let room = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
+        if let (0, Some(room)) = (left, room.filter(|a| a.kind != "corridor" && a.kind != "roof")) {
+            frame.settings.shadow_extent = frame.settings.shadow_extent.min(ROOM_SHADOW);
+            frame.shadow_center = Some((Vec3::from(room.min) + Vec3::from(room.max)) / 2.0);
         }
         // The engine draws in the order of this list. Near and small things first, so that what
         // they hide is not lit for nothing: the ground lies below everything. GAP: E-17
