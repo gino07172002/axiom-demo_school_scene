@@ -1,8 +1,8 @@
 //! content/campus/report.json: what the campus costs, against the limits of docs/ACCEPTANCE.md.
 use crate::{
-    bundle::Bundles,
     check::{room_file, Problems, CAMPUS, LIGHT},
     compose::Built,
+    cost::Costs,
     describe::Source,
 };
 use anyhow::Result;
@@ -14,11 +14,12 @@ const SHELL: usize = 3_000;
 const FURNITURE: usize = 12_000;
 const SMALL: usize = 800;
 const ALL: usize = 600_000;
-/// What the engine takes (docs/ENGINE-GAPS.md E-28, E-11). A file is one module or several.
+/// What the engine takes (docs/ENGINE-GAPS.md E-28, E-11).
 const FILES: usize = 512;
-const PARTS: usize = 8_192;
+const PARTS: usize = 65_536;
 const LIGHTS: usize = 128;
 const ENTITIES: usize = 2_048;
+const VERTICES: usize = 2_000_000;
 /// Pictures of the lamps' light by blender/light.py: the engine takes 8 M texels, and each has 2048 x
 /// 2048 of 8 bytes.
 const LIGHT_MAPS: usize = 2;
@@ -26,7 +27,7 @@ const LIGHT_MAP: f64 = 33.6;
 /// Megabytes of textures and meshes, C-4 with room for what the engine itself needs.
 const VIDEO_MEMORY: f64 = 1_100.0;
 
-pub fn report(source: &Source, built: &Built, bundles: &Bundles, problems: &mut Problems) -> Result<Value> {
+pub fn report(source: &Source, built: &Built, costs: &Costs, problems: &mut Problems) -> Result<Value> {
     let kit = &source.kit.modules;
     let mut rooms = Map::new();
     for (kind, room) in &source.rooms {
@@ -61,7 +62,7 @@ pub fn report(source: &Source, built: &Built, bundles: &Bundles, problems: &mut 
     if maps > LIGHT_MAPS {
         problems.add(LIGHT, "maps", format!("{maps} pictures, at most {LIGHT_MAPS}: give modules fewer texels (blender/kit.py)"));
     }
-    let memory = ((bundles.bytes() as f64 / 1e6 + maps as f64 * LIGHT_MAP) * 10.0).round() / 10.0;
+    let memory = (((costs.pictures + costs.geometry) as f64 / 1e6 + maps as f64 * LIGHT_MAP) * 10.0).round() / 10.0;
     if memory > VIDEO_MEMORY {
         problems.add(CAMPUS, "buildings", format!("the campus needs {memory} MB on the graphics card, at most {VIDEO_MEMORY}"));
     }
@@ -83,22 +84,24 @@ pub fn report(source: &Source, built: &Built, bundles: &Bundles, problems: &mut 
     let entities = built.world["entities"].as_array().map_or(0, Vec::len);
     // With the sun.
     let lights = built.site.lamps.iter().map(|g| g.lights.len()).sum::<usize>() + built.site.daylights.len() + 1;
-    for (what, n, most) in [("model files", bundles.files(), FILES), ("parts", bundles.parts(), PARTS), ("lights", lights, LIGHTS), ("entities", entities, ENTITIES)] {
+    for (what, n, most) in [
+        ("model files", costs.files, FILES), ("parts", costs.parts, PARTS), ("lights", lights, LIGHTS), ("entities", entities, ENTITIES),
+        ("vertices", costs.vertices, VERTICES),
+    ] {
         if n > most {
             problems.add(CAMPUS, "buildings", format!("the campus needs {n} {what}, the engine takes {most}"));
         }
     }
     Ok(json!({
         "total": {
-            "entities": entities, "modules": meshes.len(), "files": bundles.files(), "parts": bundles.parts(),
-            "triangles": triangles, "video_mb": memory, "colliders": built.site.colliders.len(),
+            "entities": entities, "modules": meshes.len(), "parts": costs.parts,
+            "triangles": triangles, "vertices": costs.vertices, "video_mb": memory, "colliders": built.site.colliders.len(),
             "probes": built.site.probes.len(), "lights": lights, "places": built.site.places.len()
         },
         "limits": {"shell": SHELL, "furniture": FURNITURE, "small": SMALL, "triangles": ALL, "video_mb": VIDEO_MEMORY,
-            "files": FILES, "parts": PARTS, "lights": LIGHTS, "entities": ENTITIES},
+            "files": FILES, "parts": PARTS, "lights": LIGHTS, "entities": ENTITIES, "vertices": VERTICES},
         "rooms": rooms,
         "meshes": meshes,
-        "files": bundles.describe(),
         "views": views,
     }))
 }
@@ -107,9 +110,9 @@ pub fn report(source: &Source, built: &Built, bundles: &Bundles, problems: &mut 
 pub fn summary(report: &Value) -> String {
     let (total, limits) = (&report["total"], &report["limits"]);
     let mut text = format!(
-        "{} entities, {} modules in {} files with {} parts, {} places, {} colliders, {} lights, {} probes\n{} triangles (at most {}), about {} MB of video memory (at most {})\n",
-        total["entities"], total["modules"], total["files"], total["parts"], total["places"], total["colliders"], total["lights"], total["probes"],
-        total["triangles"], limits["triangles"], total["video_mb"], limits["video_mb"],
+        "{} entities, {} modules, {} parts, {} places, {} colliders, {} lights, {} probes\n{} triangles (at most {}), {} vertices, about {} MB of video memory (at most {})\n",
+        total["entities"], total["modules"], total["parts"], total["places"], total["colliders"], total["lights"], total["probes"],
+        total["triangles"], limits["triangles"], total["vertices"], total["video_mb"], limits["video_mb"],
     );
     for (kind, room) in report["rooms"].as_object().into_iter().flatten() {
         text += &format!(

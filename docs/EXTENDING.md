@@ -14,7 +14,7 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 | 檔案 | 決定什麼 |
 |---|---|
-| `site/campus.json` | 有哪些建物,放在哪裡(`at`:x 東、y 上、z 南,單位公尺;`yaw`:逆時針度數) |
+| `site/campus.json` | 有哪些建物,放在哪裡(`at`:x 東、y 上、z 南,單位公尺;`yaw`:逆時針度數,90 的倍數) |
 | `site/buildings/*.json` | 建物有哪些樓層(由下往上);有 `roof` 就能從樓梯走上屋頂,四周自動圍上圍網,`roof.parts` 是放在上面的東西 |
 | `site/floors/*.json` | 一層樓由西到東放哪些房間,走廊哪一格不是普通窗戶(出入口 `exit`、洗手台 `basin`、消防栓 `hydrant`,見 `kit/corridors.json`) |
 | `kit/rooms/*.json` | 一種房間:寬幾格、用哪些模型、門、燈、開關、門牌、到達點、導覽鏡頭 |
@@ -42,25 +42,48 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 ## 加一棟建物
 
-1. 建立 `site/buildings/c.json` 和它的樓層檔。所有樓層的 `id` 在整個校園不能重複。
-2. 在 `site/campus.json` 的 `buildings` 加上 `{ "file": "c", "at": [78, 0, 20], "yaw": 90 }`。
+1. 建立 `site/buildings/x.json` 和它的樓層檔。所有樓層的 `id` 在整個校園不能重複。
+2. 在 `site/campus.json` 的 `buildings` 加上 `{ "file": "x", "at": [78, 0, 90], "yaw": 90 }`。
 
 `at` 是建物西南角的位置。建物不能重疊,也不能超出圍牆。
 
+### 不是「一排房間」的建物
+
+體育館這種房間大小不一、沒有走廊的建物,用 `spaces` 取代 `floors`,逐間寫位置(`site/buildings/c.json`):
+
+```json
+{
+  "id": "C",
+  "parts": [{ "mesh": "gym.outside" }],
+  "spaces": [
+    { "id": "arena", "room": "arena", "at": [6, 0, -7.5], "beside": "stage" },
+    { "id": "stage", "room": "stage", "at": [6, 0, -39.5], "beside": "arena" },
+    { "id": "club-1", "room": "club", "at": [0, 0, -21.5], "name": "バスケットボール部" }
+  ]
+}
+```
+
+- `at` 是房間西南角,從建物的西南角算起,可以加 `yaw`。
+- `parts` 是整棟的東西,例如外牆與屋頂。
+- `beside` 寫敞開相連的那一間:兩間的燈互相照得到,夜裡的燈光圖也會算進去。沒有寫的房間當作四面都是牆。
+- 房型用 `size`(寬、高、深,公尺)取代 `bays`。`open` 表示有一面沒有牆,`outside` 表示在室外(渡り廊下)。
+
+移動或旋轉整棟只要改 `campus.json` 的 `at` 與 `yaw`。
+
 ## 加一種房間
 
-複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/`:校舍與教室在 `kit.py`,廁所在 `wc.py`,一格寬的小房間在 `office.py`,屋頂設施在 `roof.py`,管理棟一樓在 `admin.py`,二、三樓的特別教室在 `special.py`,中庭植栽在 `court.py`;每個 `@module` 函式產生一個 GLB。新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
+複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/`:校舍與教室在 `kit.py`,廁所在 `wc.py`,一格寬的小房間在 `office.py`,屋頂設施在 `roof.py`,管理棟一樓在 `admin.py`,二、三樓的特別教室在 `special.py`,中庭植栽在 `court.py`,體育館的主館與舞台在 `gym.py`,其他房間、外牆與渡り廊下在 `annex.py`;每個 `@module` 函式產生一個 GLB。新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
 
 房型還有幾個選填欄位:
 
-- `daylight`:從窗戶照進來的天光,`{ "at": 窗中心, "size": [寬, 高], "range": 照多遠 }`。顏色與強度由時段決定(`site/presentation.json` 的 `daylight`),夜晚沒有。相鄰而且窗戶高度相同的房間共用一盞;同時最多亮 `daylight_budget` 盞。
+- `daylight`:從窗戶照進來的天光,`{ "at": 窗中心, "size": [寬, 高], "range": 照多遠 }`。窗戶不朝北就加 `yaw`(90 朝西、-90 朝東,只能是 90 的倍數),有好幾面窗就寫成陣列。顏色與強度由時段決定(`site/presentation.json` 的 `daylight`),夜晚沒有。相鄰而且窗戶高度相同的房間共用一盞;同時最多亮 `daylight_budget` 盞。
 - 模型的 `far`:離房間 4 m 以上(可用 `reach` 改)時換成的低面數替身,例如 `{ "mesh": "classroom.desks", "far": "classroom.desks.far" }`。
 - 平開門(`swing`)的 `"both_ways": true`:永遠往使用者的反方向開。沒有寫的話只往 `degrees` 的方向開,有人擋住時會等他退開。
 - 模型名稱裡的 `{level}` 會換成樓層的數字。
 
 ### 夜裡的燈光
 
-夜裡所有房間的光都是事先算好的圖(引擎的燈會穿牆,而且同時只能亮幾盞,見 `ENGINE-GAPS.md` E-02)。房間裡換成另一個模型、多放一樣東西時,`build.ps1` 會自己補算。只改了位置、燈的亮度,或同一個模型的樣子,它看不出來,要執行:
+夜裡所有房間的光都是事先算好的圖(引擎同時只算得起幾盞燈,而且家具擋不住它們的光,見 `ENGINE-GAPS.md` E-02、E-03)。房間裡換成另一個模型、多放一樣東西時,`build.ps1` 會自己補算。只改了位置、燈的亮度,或同一個模型的樣子,它看不出來,要執行:
 
 ```powershell
 .\scripts\build.ps1 -Light
@@ -68,7 +91,7 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 只會重算有變動的房型,一種約 20 秒。每種房型算四種狀態:沒燈、走廊亮、自己亮、兩者都亮,所以每一間都能各自開關。同一種房型的每一間共用同一組圖(樓梯的最上層另有一組),旁邊固定假設是普通的小房間。
 
-模型上的每個面都要有自己的位置,由 `blender/layout.py` 自動安排;圖的大小在 `blender/kit.py` 的 `texels_of_light`。
+模型上的每個面都要有自己的位置,由 `blender/layout.py` 自動安排;圖的大小在 `blender/kit.py` 的 `texels_of_light`。透明的面不會拿到光;有顏色的鏤空材質(網子、地板畫線)要列在 `blender/light.py` 的 `FILMS`,否則夜裡是黑的。
 
 ## 改時段
 
@@ -96,8 +119,8 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 - 門前或門後半公尺內有牆或家具,電燈開關被擋住
 - 站在某處時,6 m 內的燈超過 `lamp_budget`
 - 到達點在家具裡或沒有地板
-- 建物重疊或超出基地
+- 建物重疊或超出基地,同一棟的兩個 `spaces` 重疊
 - 面數、顯存、模型種類、燈、物件數超過上限(實際數字在 `content/campus/report.json`)
 - 找不到的房間、模型、音效、燈組、導覽房間,以及重複的 id
 
-驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、減成兩層樓、加到四層樓、加一棟建物並走一遍,只換一個模型檔,再確認 26 種錯誤都被拒絕。
+驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、減成兩層樓、加到四層樓、加一棟有樓層的建物、一間自由擺放的小屋,並走一遍,只換一個模型檔,再確認 35 種錯誤都被拒絕。

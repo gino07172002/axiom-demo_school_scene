@@ -1,0 +1,18 @@
+{
+  "id": "C",
+  "parts": [{ "mesh": "gym.outside" }],
+  "spaces": [
+    { "id": "arena", "room": "arena", "at": [6, 0, -7.5], "beside": "stage" },
+    { "id": "stage", "room": "stage", "at": [6, 0, -39.5], "beside": "arena" },
+    { "id": "entrance", "room": "gym-entrance", "at": [0, 0, 0] },
+    { "id": "stairs", "room": "gym-stairs", "at": [10, 0, 0], "beside": "arena" },
+    { "id": "store", "room": "gym-store", "at": [14.5, 0, 0] },
+    { "id": "men", "room": "changing-men", "at": [0, 0, -7.5] },
+    { "id": "women", "room": "changing-women", "at": [0, 0, -14.5] },
+    { "id": "club-1", "room": "club", "at": [0, 0, -21.5], "name": "バスケットボール部" },
+    { "id": "club-2", "room": "club", "at": [0, 0, -27.5], "name": "バレーボール部" },
+    { "id": "lobby", "room": "gym-lobby", "at": [0, 0, -33.5] },
+    { "id": "way-a", "room": "passage", "at": [-15.2, 0, -4.68] },
+    { "id": "way-b", "room": "passage", "at": [-15.2, 0, -36.68] }
+  ]
+}

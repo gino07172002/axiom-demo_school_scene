@@ -9,7 +9,8 @@ const folder = path.join(root, "content", "campus", "mesh");
 const plain = [
   [/^glass/, "透明,純色"],
   [/^stain$/, "雨痕,疊在牆面上,只有透明度"],
-  [/^wire/, "圍網,只有透明度"],
+  [/^(wire|net)$/, "網子,只有透明度"],
+  [/^court\.lines$/, "地板上的線,疊在木地板上"],
   [/^tube\./, "燈管,自發光或純色"],
   [/^far/, "圍牆外的遠景,看不出起伏"],
   [/^twigs/, "鏤空的葉片,起伏由每片的法線帶"],

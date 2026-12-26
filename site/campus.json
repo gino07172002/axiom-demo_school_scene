@@ -3,5 +3,5 @@
   "ground": ["site.ground", "site.court"],
   "backdrop": ["site.far"],
   "sky": "sky.dome",
-  "buildings": [{ "file": "a", "at": [0, 0, 0], "yaw": 0 }, { "file": "b", "at": [0, 0, -32], "yaw": 0 }]
+  "buildings": [{ "file": "a", "at": [0, 0, 0], "yaw": 0 }, { "file": "b", "at": [0, 0, -32], "yaw": 0 }, { "file": "c", "at": [70, 0, -7], "yaw": 0 }]
 }

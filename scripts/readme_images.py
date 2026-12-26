@@ -41,6 +41,14 @@ PICTURES = {
     "radio-night": ("shots/night-radio-desk", 34),
     "prep-noon": ("shots/noon-prep-bench", 34),
     "film-night": ("shots/night-film-screen", 34),
+    "gym-morning": ("shots/morning-gym-court", 34),
+    "stage-noon": ("shots/noon-gym-stage", 34),
+    "gallery-evening": ("shots/evening-gym-gallery", 34),
+    "gymstore-noon": ("shots/noon-gym-store", 34),
+    "changing-noon": ("shots/noon-gym-men", 34),
+    "club-night": ("shots/night-gym-club", 34),
+    "gym-night": ("shots/night-gym-south", 34),
+    "way-evening": ("shots/evening-gym-way", 34),
     "prompt-door": ("live/prompt-door", 100),
 }
 only = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else PICTURES

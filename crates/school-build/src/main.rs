@@ -8,9 +8,9 @@
 //! that is wrong are modules the kit does not have, which are then named on standard output for
 //! scripts/build.ps1 to make, or those and light of the lamps that is not baked; with 4 when it is
 //! only that light.
-mod bundle;
 mod check;
 mod compose;
+mod cost;
 mod describe;
 mod report;
 
@@ -34,7 +34,7 @@ fn main() -> Result<()> {
     if problems.len() > problems.dark {
         refuse(&problems);
     }
-    let mut built = compose::compose(&source, &mut problems)?;
+    let built = compose::compose(&source, &mut problems)?;
     if problems.len() > problems.dark {
         refuse(&problems);
     }
@@ -42,10 +42,9 @@ fn main() -> Result<()> {
         eprint!("{problems}");
         std::process::exit(4);
     }
-    let bundles = bundle::plan(&source.kit, &built, &pack)?;
-    let report = report::report(&source, &built, &bundles, &mut problems)?;
+    let costs = cost::count(&source.kit, &built, &pack)?;
+    let report = report::report(&source, &built, &costs, &mut problems)?;
     refuse(&problems);
-    bundle::write(&bundles, &source.kit, &mut built.world, &pack)?;
     copy_audio(&source, &root, &pack)?;
     if source.campus.sky.is_some() {
         std::fs::create_dir_all(pack.join("sky"))?;

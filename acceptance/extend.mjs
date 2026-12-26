@@ -26,9 +26,9 @@ const high = (storeys) => (dir) => {
   edit(dir, "site/presentation.json", (p) => void (p.tour = p.tour.filter((stop) => !stop.room || Number(stop.room[2]) <= storeys)));
 };
 const annex = (at, yaw) => (dir) => {
-  edit(dir, "site/floors/c-1f.json", () => ({ ...JSON.parse(fs.readFileSync(path.join(dir, "site/floors/a-1f.json"))), id: "C-1F", name: "別館 1階" }));
-  edit(dir, "site/buildings/c.json", () => ({ id: "C", floors: ["c-1f"] }));
-  edit(dir, "site/campus.json", (c) => void c.buildings.push({ file: "c", at, yaw }));
+  edit(dir, "site/floors/x-1f.json", () => ({ ...JSON.parse(fs.readFileSync(path.join(dir, "site/floors/a-1f.json"))), id: "X-1F", name: "別館 1階" }));
+  edit(dir, "site/buildings/x.json", () => ({ id: "X", floors: ["x-1f"] }));
+  edit(dir, "site/campus.json", (c) => void c.buildings.push({ file: "x", at, yaw }));
 };
 
 const good = {
@@ -68,31 +68,40 @@ const good = {
   "new-kind": {
     change: (dir) => {
       const room = JSON.parse(fs.readFileSync(path.join(dir, "kit/rooms/council.json"), "utf8"));
-      edit(dir, "kit/rooms/club.json", () => ({ ...room, name: "文芸部室", plate: "文芸部室" }));
-      edit(dir, "site/floors/a-2f.json", (f) => void (f.bays.find((b) => b.id === "store").room = "club"));
+      edit(dir, "kit/rooms/literature.json", () => ({ ...room, name: "文芸部室", plate: "文芸部室" }));
+      edit(dir, "site/floors/a-2f.json", (f) => void (f.bays.find((b) => b.id === "store").room = "literature"));
     },
-    walk: () => new Walk().call("go", { id: "A-2F/store" }).wait(10).check("/area_kind", "eq", "club").check("/area_name", "eq", "文芸部室"),
+    walk: () => new Walk().call("go", { id: "A-2F/store" }).wait(10).check("/area_kind", "eq", "literature").check("/area_name", "eq", "文芸部室"),
   },
   // A1-2
   "two-storeys": { change: high(2), walk: () => climb("A", 2) },
   "four-storeys": { change: high(4), walk: () => climb("A", 4) },
   // A1-3, turned by a right angle: its north side looks west.
   annex: {
-    change: annex([78, 0, 20], 90),
+    change: annex([78, 0, 90], 90),
     walk: () =>
       new Walk()
-        .call("place", { at: [64, 0, 18.2], yaw: 90, pitch: 0 })
+        .call("place", { at: [64, 0, 88.2], yaw: 90, pitch: 0 })
         .ahead(140)
-        .check("/focus", "eq", "C-1F/corridor/0/exit-west")
+        .check("/focus", "eq", "X-1F/corridor/0/exit-west")
         .use()
         .wait(140)
         .ahead(120)
-        .check("/area", "eq", "C-1F/corridor"),
+        .check("/area", "eq", "X-1F/corridor"),
+  },
+  // A room that stands by itself, turned, without a storey or a corridor.
+  hut: {
+    change: (dir) => {
+      edit(dir, "site/buildings/x.json", () => ({ id: "X", spaces: [{ id: "hut", room: "council", at: [0, 0, 0], yaw: 90, name: "小屋" }] }));
+      edit(dir, "site/campus.json", (c) => void c.buildings.push({ file: "x", at: [-30, 0, 30], yaw: 0 }));
+    },
+    walk: () => new Walk().call("time", { id: "night", seconds: 0 }).call("go", { id: "X/hut" }).wait(10).check("/area", "eq", "X/hut").check("/area_name", "eq", "小屋").check("/lamps_on", "eq", [...lamps, "X/hut"]),
   },
 };
 
 const floor2 = (change) => (dir) => edit(dir, "site/floors/a-2f.json", (f) => void change(f));
 const classroom = (change) => (dir) => edit(dir, "kit/rooms/classroom.json", (r) => void change(r));
+const gym = (change) => (dir) => edit(dir, "site/buildings/c.json", (b) => void change(b));
 // A1-5: what is changed, and what the refusal must say.
 const bad = {
   "a room beyond the floor below": [floor2((f) => f.bays.push({ id: "2-3", room: "classroom" })), "site/floors/a-2f.json: bays: ", "stand on nothing"],
@@ -106,8 +115,8 @@ const bad = {
   "a floor used twice": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.floors[1] = "a-1f")), "site/buildings/a.json: floors[1]: ", "used twice"],
   "a corridor bay that is not there": [floor2((f) => (f.corridor = { 13: "exit" })), "site/floors/a-2f.json: corridor.13: ", "13 bays wide"],
   "an unknown corridor": [floor2((f) => (f.corridor = { 0: "gate" })), "site/floors/a-2f.json: corridor.0: ", "no kind gate"],
-  "a building in a building": [annex([15, 0, 0], 0), "site/campus.json: buildings[2].at: ", "stands in buildings[0]"],
-  "a building outside the plot": [annex([100, 0, 0], 0), "site/campus.json: buildings[2].at: ", "outside the plot"],
+  "a building in a building": [annex([15, 0, 0], 0), "site/campus.json: buildings[3].at: ", "stands in buildings[0]"],
+  "a building outside the plot": [annex([100, 0, 0], 0), "site/campus.json: buildings[3].at: ", "outside the plot"],
   "an unknown module": [classroom((r) => (r.parts[1].mesh = "classroom.fitt")), "kit/rooms/classroom.json: parts[1].mesh: ", "no module classroom.fitt"],
   "an arrival inside a desk": [classroom((r) => (r.arrive.at = [2.7, 0, -0.8])), "kit/rooms/classroom.json: arrive: ", "stands inside"],
   "a start in the air": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.spawn.at[1] = 1)), "site/presentation.json: spawn: ", "no floor"],
@@ -121,6 +130,14 @@ const bad = {
   "an unknown backdrop": [(dir) => edit(dir, "site/campus.json", (c) => void (c.backdrop = ["site.farr"])), "site/campus.json: backdrop[0]: ", "no module site.farr"],
   "a lamp without a size": [(dir) => edit(dir, "kit/corridors.json", (c) => void (c.lamps.light.size = [4, 0])), "kit/corridors.json: lamps.light: ", "must be positive"],
   "an unknown thing on the roof": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.roof.parts[2].mesh = "roof.tnak")), "site/buildings/a.json: roof.parts[2].mesh: ", "no module roof.tnak"],
+  "a building askew": [annex([78, 0, 90], 30), "site/campus.json: buildings[3].yaw: ", "right angles"],
+  "a window askew": [(dir) => edit(dir, "kit/rooms/club.json", (r) => void (r.daylight.yaw = 45)), "kit/rooms/club.json: daylight: ", "right angles"],
+  "a room in a room": [gym((b) => (b.spaces[5].at = [0, 0, -9])), "site/buildings/c.json: spaces[6].at: ", "stands in spaces[5]"],
+  "a room beside nothing": [gym((b) => (b.spaces[3].beside = "arenaa")), "site/buildings/c.json: spaces[3].beside: ", "no other space arenaa"],
+  "a hall open to nothing": [gym((b) => void delete b.spaces[0].beside), "site/buildings/c.json: spaces[0].beside: ", "say which space"],
+  "a building of nothing": [gym((b) => (b.spaces = [])), "site/buildings/c.json: floors: ", "either floors or spaces"],
+  "a hall on a storey": [floor2((f) => (f.bays[1].room = "arena")), "site/floors/a-2f.json: bays[1].room: ", "one of the spaces"],
+  "a room with bays and a size": [classroom((r) => (r.size = [9, 3, 7])), "kit/rooms/classroom.json: bays: ", "instead of bays"],
   "a storey without a number": [high(7), "kit/rooms/stair.json: parts[5].mesh: ", "no module stair.number.7"],
 };
 

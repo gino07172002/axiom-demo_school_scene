@@ -1,0 +1,37 @@
+{
+  "name": "体育館階段",
+  "size": [4.5, 7.2, 7.5],
+  "open": true,
+  "parts": [
+    { "mesh": "stair.shell" },
+    { "mesh": "stair.floor" },
+    { "mesh": "stair.flight" },
+    { "mesh": "stair.shell", "at": [0, 3.6, 0] },
+    { "mesh": "stair.slab", "at": [0, 3.6, 0] },
+    { "mesh": "stair.guard", "at": [0, 3.6, 0] },
+    { "mesh": "facade.stair" },
+    { "mesh": "facade.stair", "at": [0, 3.6, 0] },
+    { "mesh": "gymstair.shell" },
+    { "mesh": "stair.number.1", "small": true },
+    { "mesh": "stair.number.2", "at": [0, 3.6, 0], "small": true }
+  ],
+  "lamps": {
+    "fixture": "gymstair.lamps",
+    "group": "corridor",
+    "light": [
+      { "at": [2.25, 2.55, -5.6], "size": [1.2, 0.4], "intensity": 3.45, "range": 6.5 },
+      { "at": [2.25, 6.15, -5.6], "size": [1.2, 0.4], "intensity": 3.45, "range": 6.5 }
+    ]
+  },
+  "arrive": { "at": [1.2, 0, -6.8], "yaw": 170 },
+  "shots": [
+    { "from": { "eye": [1.2, 1.5, -8.6], "target": [2.6, 1.9, -2] }, "to": { "eye": [1.1, 2, -7.2], "target": [2.9, 2.9, -1.5] }, "seconds": 8, "fov": 60 }
+  ],
+  "use": [
+    {
+      "id": "switch", "name": "体育館電燈", "mesh": "switch.plate", "at": [0.09, 1.1, -7], "yaw": 90,
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "corridor" }, "sound": "switch"
+    }
+  ]
+}

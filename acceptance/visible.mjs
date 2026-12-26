@@ -33,7 +33,7 @@ const turned = ([x, y, z, w], [a, b, c]) => {
   return [a + w * u + y * t - z * v, b + w * v + z * u - x * t, c + w * t + x * v - y * u];
 };
 const things = world.entities.flatMap((e) => {
-  const name = e.components["render.static_mesh"]?.tags?.[0];
+  const name = e.components["render.static_mesh"]?.mesh;
   if (!name) return [];
   const { position, rotation } = e.components["core.transform"];
   return [{ id: e.id, mesh: mesh(name), place: (p) => turned(rotation, p).map((v, k) => v + position[k]) }];

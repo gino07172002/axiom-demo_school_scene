@@ -10,9 +10,11 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Remove-Item "$out\live.sqlite*" -ErrorAction SilentlyContinue
 $env:AXIOM_WINDOW_SIZE = '1280x720' # what a player starts with (school-app, WINDOW)
 $env:AXIOM_PLAYER_NO_DIALOG = '1'
-$game = Start-Process $exe "--db `"$out\live.sqlite`" --pack `"$root\content\campus`" play --start --port $Port" `
+$game = Start-Process $exe "--db `"$out\live.sqlite`" --pack `"$root\content\campus`" play --start --no-fps --port $Port" `
     -PassThru -RedirectStandardOutput "$out\play.out" -RedirectStandardError "$out\play.err"
 $null = $game.Handle
+$observe = "$out\observe.json"
+[IO.File]::WriteAllText($observe, '{"op":"observe"}')
 function Send($request) {
     $file = "$out\request.json"
     [IO.File]::WriteAllText($file, ($request | ConvertTo-Json -Depth 8 -Compress))
@@ -41,7 +43,13 @@ try {
         try { $probe.Connect('127.0.0.1', $Port); $ready = $true; break } catch { } finally { $probe.Dispose() }
     }
     if (-not $ready) { throw 'the game did not answer in 30 s' }
-    Start-Sleep 3
+    # Until the campus is loaded it says so instead of answering.
+    foreach ($try in 1..120) {
+        $seen = & { $ErrorActionPreference = 'Continue'; & $exe --connect "127.0.0.1:$Port" rpc $observe 2>$null }
+        if ("$seen" -match '"ready":\s*true') { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if ("$seen" -notmatch '"ready":\s*true') { throw "the campus was not loaded in 30 s: $seen" }
     Picture 'title'
     School mode @{ mode = 'tour' }; School tour @{ step = 1 }; Start-Sleep 2; Picture 'tour'
     School mode @{ mode = 'walk' }

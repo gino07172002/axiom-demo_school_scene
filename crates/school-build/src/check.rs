@@ -1,6 +1,6 @@
 //! What is wrong with the descriptions. Everything is reported at once, with the file, the field
 //! and the reason, and nothing is written while a problem is left.
-use crate::describe::{Lamps, Part, Room, Source, UsePart};
+use crate::describe::{Building, Lamps, Part, Room, Source, UsePart, Window};
 use glam::{Mat3, Quat, Vec3};
 use school_schema::{Collider, Use};
 use std::{
@@ -84,8 +84,12 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
     if let Some(mesh) = &s.campus.sky {
         module(s, p, mesh, CAMPUS, "sky".into());
     }
-    for name in ["base.bay", "base.west", "base.east", "end.west", "end.east", "roof.bay", "roof.west", "roof.east"] {
+    let storeyed = s.buildings.iter().any(|(b, _)| !b.floors.is_empty());
+    for name in ["base.bay", "base.west", "base.east", "end.west", "end.east", "roof.bay", "roof.west", "roof.east"].into_iter().filter(|_| storeyed) {
         module(s, p, name, CAMPUS, "buildings".into());
+    }
+    for (i, placed) in s.campus.buildings.iter().enumerate() {
+        p.check(placed.yaw % 90.0 == 0.0, CAMPUS, format!("buildings[{i}].yaw"), || "a building turns by right angles".into());
     }
     for (i, id) in twice(s.buildings.iter().map(|(b, _)| b.id.as_str())) {
         p.add(CAMPUS, format!("buildings[{i}].file"), format!("another building has the id {id}"));
@@ -93,7 +97,14 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
     let mut storeys: BTreeMap<&str, String> = BTreeMap::new();
     for (placed, (building, floors)) in s.campus.buildings.iter().zip(&s.buildings) {
         let file = building_file(&placed.file);
-        p.check(!floors.is_empty(), &file, "floors", || "a building needs a floor".into());
+        let kinds = usize::from(!floors.is_empty()) + usize::from(!building.spaces.is_empty());
+        p.check(kinds == 1, &file, "floors", || "a building has either floors or spaces".into());
+        spaces(s, p, &file, building);
+        if let (false, Some(other)) = (building.spaces.is_empty(), storeys.get(building.id.as_str())) {
+            p.add(&file, "id", format!("{} is also the id in {other}", building.id));
+        } else if !building.spaces.is_empty() {
+            storeys.insert(&building.id, file.clone());
+        }
         for (i, (name, floor)) in building.floors.iter().zip(floors).enumerate() {
             match storeys.insert(&floor.id, floor_file(name)) {
                 Some(other) if other == floor_file(name) => {
@@ -105,6 +116,12 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
             self::floor(s, p, &floor_file(name), floor);
             for room in floor.bays.iter().filter_map(|b| Some((&b.room, s.rooms.get(&b.room)?))) {
                 numbered(s, p, room, i, floors.len() + usize::from(building.roof.is_some()));
+            }
+            for (k, bay) in floor.bays.iter().enumerate() {
+                let sized = s.rooms.get(&bay.room).is_some_and(|r| r.size.is_some());
+                p.check(!sized, &floor_file(name), format!("bays[{k}].room"), || {
+                    format!("{} has a size instead of bays: it can only be one of the spaces of a building", bay.room)
+                });
             }
             let Some(below) = i.checked_sub(1).map(|i| &floors[i]) else { continue };
             // A room without a description has no width; that it has none is reported already.
@@ -121,15 +138,15 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
                 format!("stairs at bay {up:?}, but the floor below ({}) has them at {down:?}: they would not meet", below.id)
             });
         }
-        let climbs = floors.len() > 1 || building.roof.is_some();
+        let climbs = floors.len() > 1 || (building.roof.is_some() && !floors.is_empty());
         if let (true, Some(floor)) = (climbs, floors.first()) {
             p.check(!s.stairs(floor).is_empty(), &floor_file(&building.floors[0]), "bays", || {
                 "no room with stairs: nobody gets to the storey above".into()
             });
         }
         if let Some(roof) = &building.roof {
-            for name in ["roof.fence", "roof.fence.side", "roof.fence.end"].iter().flat_map(|n| [n.to_string(), format!("{n}.far")]) {
-                module(s, p, &name, &file, "roof".into());
+            for name in ["roof.fence", "roof.fence.side", "roof.fence.end"] {
+                module(s, p, name, &file, "roof".into());
             }
             for (i, part) in roof.parts.iter().enumerate() {
                 self::part(s, p, &file, format!("roof.parts[{i}]"), part);
@@ -151,14 +168,28 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
         let parts = room.parts.iter().enumerate();
         let far = parts.clone().filter_map(|(i, part)| Some((format!("parts/{i}/far"), part.far.as_deref()?)));
         let places = parts.map(|(i, part)| (format!("parts/{i}"), part.mesh.as_str())).chain(far);
-        let places = places.chain((0..room.bays).map(|i| (format!("facade/{i}"), room.facade.as_str())));
+        let facade = room.facade.as_deref();
+        let places = places.chain((0..room.bays).filter_map(|i| Some((format!("facade/{i}"), facade?))));
         let places = places.chain(room.uses.iter().map(|u| (u.id.clone(), u.mesh.as_str())));
         let places = places.chain(room.sign.map(|_| ("sign".into(), "sign")));
         let roof = room.roof.iter().flat_map(|r| r.uses.iter().map(|u| (format!("roof/{}", u.id), u.mesh.as_str())).chain([("roof".into(), r.mesh.as_str())]));
         let places = places.chain(roof);
         light(s, p, name, &file, places.chain(room.lamps.as_ref().map(|l| ("lamps".into(), l.fixture.as_str()))));
-        p.check(room.bays > 0, &file, "bays", || "a room is at least one bay wide".into());
-        module(s, p, &room.facade, &file, "facade".into());
+        p.check((room.bays > 0) != room.size.is_some(), &file, "bays", || {
+            "a room is at least one bay wide, or has a size instead of bays".into()
+        });
+        p.check(room.size.map_or(true, |v| v.iter().all(|v| *v > 0.0)), &file, "size", || "every size must be positive".into());
+        p.check(facade.is_some() == (room.bays > 0), &file, "facade", || "a room of bays has a facade, and no other".into());
+        if let Some(facade) = facade {
+            module(s, p, facade, &file, "facade".into());
+        }
+        p.check(!room.stairs || room.size.is_none(), &file, "stairs", || {
+            "a room with a size has all its storeys itself: stairs are for bays".into()
+        });
+        p.check(room.size.is_some() || room.daylight.iter().all(|w| w.yaw == 0.0), &file, "daylight", || {
+            "the windows of a room of bays shine north: only one with a size has a yaw".into()
+        });
+        p.check(room.daylight.iter().all(|w| w.yaw % 90.0 == 0.0), &file, "daylight", || "a window turns by right angles".into());
         for (i, part) in room.parts.iter().enumerate() {
             self::part(s, p, &file, format!("parts[{i}]"), part);
         }
@@ -172,7 +203,7 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
         if let Some(lamps) = &room.lamps {
             self::lamps(s, p, &file, lamps);
         }
-        window(p, &file, room.daylight.as_ref());
+        window(p, &file, &room.daylight);
         uses(s, p, &file, "use", &room.uses, room.lamps.is_some());
         if let Some(roof) = &room.roof {
             p.check(room.stairs, &file, "roof", || "only a room with stairs leads to the roof".into());
@@ -181,7 +212,7 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
         }
     }
     self::lamps(s, p, CORRIDORS, &s.corridors.lamps);
-    window(p, CORRIDORS, s.corridors.daylight.as_ref());
+    window(p, CORRIDORS, s.corridors.daylight.as_slice());
     light(s, p, "corridor", CORRIDORS, ["end.west", "end.east"].map(|end| (end.to_owned(), end)).into_iter());
     for (name, kind) in &s.corridors.kinds {
         module(s, p, &kind.mesh, CORRIDORS, format!("kinds.{name}.mesh"));
@@ -215,9 +246,48 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
     }
 }
 
-fn window(p: &mut Problems, file: &str, window: Option<&crate::describe::Window>) {
-    let ok = window.map_or(true, |w| w.size.iter().chain([&w.range]).all(|v| *v > 0.0));
+fn window(p: &mut Problems, file: &str, windows: &[Window]) {
+    let ok = windows.iter().all(|w| w.size.iter().chain([&w.range]).all(|v| *v > 0.0));
     p.check(ok, file, "daylight", || "size and range must be positive".into());
+}
+
+/// The rooms of a building without storeys; where they stand is seen to when they do.
+fn spaces(s: &Source, p: &mut Problems, file: &str, building: &Building) {
+    let free = building.floors.is_empty();
+    p.check(!free || building.roof.is_none(), file, "roof", || "only a building with floors has a roof to walk on".into());
+    p.check(free || building.parts.is_empty(), file, "parts", || "they are for a building with spaces".into());
+    for (i, part) in building.parts.iter().enumerate() {
+        self::part(s, p, file, format!("parts[{i}]"), part);
+    }
+    for (i, id) in twice(building.spaces.iter().map(|b| b.id.as_str())) {
+        p.add(file, format!("spaces[{i}].id"), format!("{id} appears twice in this building"));
+    }
+    for (i, space) in building.spaces.iter().enumerate() {
+        let at = |name: &str| format!("spaces[{i}].{name}");
+        p.check(space.id != "corridor" && !space.id.contains('/'), file, at("id"), || {
+            format!("{} cannot be the id of a room", space.id)
+        });
+        p.check(space.yaw % 90.0 == 0.0, file, at("yaw"), || "a room turns by right angles".into());
+        if let Some(beside) = &space.beside {
+            let other = building.spaces.iter().find(|b| b.id == *beside && b.id != space.id);
+            p.check(other.is_some(), file, at("beside"), || format!("there is no other space {beside}"));
+            let room = other.and_then(|o| s.rooms.get(&o.room));
+            let lit = room.map_or(true, |r| r.lamps.as_ref().is_some_and(|l| l.group.is_none()));
+            p.check(lit, file, at("beside"), || format!("{beside} has no lamps of its own"));
+        }
+        let Some(room) = s.rooms.get(&space.room) else { continue };
+        numbered(s, p, (&space.room, room), 0, 1);
+        p.check(!room.stairs, file, at("room"), || format!("{} leads to a storey above, and there is none", space.room));
+        let to = |group: &Option<String>| group.as_deref() == Some("corridor");
+        let switched = |u: &UsePart| matches!(&u.action, Use::Switch { group } if group == "corridor");
+        let needs = room.open || room.lamps.as_ref().is_some_and(|l| to(&l.group)) || room.uses.iter().any(switched);
+        p.check(!needs || space.beside.is_some(), file, at("beside"), || {
+            format!("{} is open to a corridor or uses its lamps: say which space that is here", space.room)
+        });
+        if let Some(plate) = room.plate_of(&space.id) {
+            module(s, p, &format!("sign.{plate}"), file, at("id"));
+        }
+    }
 }
 
 fn floor(s: &Source, p: &mut Problems, file: &str, floor: &crate::describe::Floor) {
@@ -287,7 +357,8 @@ fn numbered(s: &Source, p: &mut Problems, (name, room): (&String, &Room), level:
 fn lamps(s: &Source, p: &mut Problems, file: &str, lamps: &Lamps) {
     module(s, p, &lamps.fixture, file, "lamps.fixture".into());
     module(s, p, &format!("{}.lit", lamps.fixture), file, "lamps.fixture".into());
-    p.check(lamps.light.size.iter().chain([&lamps.light.range]).all(|v| *v > 0.0), file, "lamps.light", || {
+    p.check(!lamps.light.is_empty(), file, "lamps.light", || "lamps need a light".into());
+    p.check(lamps.light.iter().all(|l| l.size.iter().chain([&l.range]).all(|v| *v > 0.0)), file, "lamps.light", || {
         "size and range must be positive".into()
     });
     let group = lamps.group.as_deref();

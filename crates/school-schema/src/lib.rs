@@ -3,7 +3,6 @@
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
 
 pub const CAPABILITY: &str = "school";
 pub const SITE: &str = "school.site";
@@ -42,8 +41,6 @@ pub struct Site {
     pub lamp_budget: usize,
     /// The same for the light of windows.
     pub daylight_budget: usize,
-    /// The corners of the box around each module, in its own space.
-    pub bounds: BTreeMap<String, [[f32; 3]; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -64,9 +61,14 @@ pub struct Area {
     pub name: String,
     /// What it is: a file name in kit/rooms, "corridor" or "roof".
     pub kind: String,
+    /// The storey, or a building whose rooms stand freely.
     pub floor: String,
     pub min: [f32; 3],
     pub max: [f32; 3],
+    /// Opposite corners of what the sun's shadow must cover for whoever is in it: a room, or all
+    /// that can be seen from there. Absent: whatever is near them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shade: Option<[[f32; 3]; 2]>,
 }
 
 /// `id` and `name` are those of the area.
@@ -117,10 +119,11 @@ pub struct LampGroup {
 #[serde(deny_unknown_fields)]
 pub struct Baked {
     pub entity: String,
-    /// The lamp groups of its room, if that has its own, and of the corridor beside it.
+    /// The lamp groups of its room, if that has its own, and of the corridor or room beside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own: Option<String>,
-    pub corridor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corridor: Option<String>,
     /// Where in the picture: only the night sky, the corridor's lamps, its own, both.
     pub states: [[f32; 4]; 4],
 }
@@ -270,7 +273,7 @@ impl Site {
             }
         }
         for b in &self.baked {
-            for group in b.own.iter().chain([&b.corridor]) {
+            for group in b.own.iter().chain(&b.corridor) {
                 ensure!(self.lamps.iter().any(|g| g.id == *group), "{} is lit by unknown lamps {group}", b.entity);
             }
         }

@@ -22,7 +22,9 @@ from parts import (  # noqa: E402
 )
 from shapes import Module, lettering  # noqa: E402
 import admin  # noqa: E402,F401
+import annex  # noqa: E402,F401
 import court  # noqa: E402,F401
+import gym  # noqa: E402,F401
 import office  # noqa: E402,F401
 import roof  # noqa: E402,F401
 import special  # noqa: E402,F401
@@ -89,8 +91,7 @@ def facade_stair():
 
 @module("base.bay")
 def base_bay():
-    """The footing below a bay of the ground floor, down into the ground. It is flush with the wall:
-    on a ledge the lamps indoors would draw a line of light. GAP: E-02"""
+    """The footing below a bay of the ground floor, down into the ground. It is flush with the wall."""
     m = Module("base.bay")
     for a, b in ((-WALL, 0), (BACK, BACK + WALL)):
         m.box(0, a, -0.5, BAY, b, -0.001, "cement", "bottom east west", solid=True)
@@ -756,6 +757,11 @@ SMALL_LAMPS = [(BAY / 2, 1.9), (BAY / 2, 4.9)]
 # One on either side of the wall between the toilet and the kitchen.
 WIDE_LAMPS = [(1.35, 6.15), (3.55, 4.8)]
 HALL_LAMPS = [(BAY * (i + 0.5), y) for i in range(3) for y in (1.3, 3.3, 5.9)]
+GYM_HALL_LAMPS = [(x, y) for x in (2.0, 5.0, 8.0) for y in (2.2, 5.4)]
+GYM_STORE_LAMPS = [(x, y) for x in (3.0, 8.75, 14.5) for y in (2.2, 5.4)]
+CHANGING_LAMPS = [(1.55, 2.2), (1.55, 5.2), (4.45, 2.2), (4.45, 5.2)]
+CLUB_LAMPS = [(1.6, 3.0), (4.2, 3.0)]
+WAY_LAMPS = [(x, 1.2) for x in (2.6, 7.5, 12.4)]
 STAFF_LAMPS = [(x, y) for x in (1.7, 3.1, 4.7, 6.3, 7.9, 9.5, 11.7) for y in (2.2, 4.6, 6.4)]
 for _name, _places, _axis, _z in (
     ("classroom.lamps", CLASSROOM_LAMPS, "x", CEILING),
@@ -765,6 +771,11 @@ for _name, _places, _axis, _z in (
     ("wide.lamps", WIDE_LAMPS, "y", CEILING),
     ("hall.lamps", HALL_LAMPS, "x", CEILING),
     ("staff.lamps", STAFF_LAMPS, "y", CEILING),
+    ("gymhall.lamps", GYM_HALL_LAMPS, "x", gym.LOW),
+    ("gymstore.lamps", GYM_STORE_LAMPS, "x", gym.LOW),
+    ("changing.lamps", CHANGING_LAMPS, "y", gym.LOW),
+    ("club.lamps", CLUB_LAMPS, "y", gym.LOW),
+    ("way.lamps", WAY_LAMPS, "x", 3.05),
 ):
     MODULES[_name] = lambda n=_name, p=_places, a=_axis, z=_z: battens(n, p, a, z, False)
     MODULES[_name + ".lit"] = lambda n=_name + ".lit", p=_places, a=_axis, z=_z: battens(n, p, a, z, True)
@@ -815,7 +826,11 @@ def door_swing():
 def switch_plate():
     """Faces south; its origin is the middle of its back."""
     m = Module("switch.plate")
-    m.box(-0.06, -0.008, -0.06, 0.06, 0, 0.06, "steel.white", "north")
+    m.box(-0.06, -0.008, -0.06, 0.06, 0, 0.06, "steel.white", "north south")
+    # The front around the two keys: a face has its light from its middle, which must not be hidden.
+    k = 0.035
+    for x0, x1, z0, z1 in ((-0.06, 0.06, k, 0.06), (-0.06, 0.06, -0.06, -k), (-0.06, -k, -k, k), (k, 0.06, -k, k), (-0.005, 0.005, -k, k)):
+        m._face("steel.white", [(x0, -0.008, z0), (x1, -0.008, z0), (x1, -0.008, z1), (x0, -0.008, z1)], [(x0, z0), (x1, z0), (x1, z1), (x0, z1)])
     for x in (-0.035, 0.005):
         m.box(x, -0.014, -0.035, x + 0.03, -0.008, 0.035, "paper", "north")
     m.box(-0.026, -0.0155, 0.018, -0.014, -0.014, 0.024, "red", "north")
@@ -1166,9 +1181,19 @@ def register_from_site(root, wanted):
         MODULES[name] = lambda n=name, p=path: poster(n, p)
 
 
+# Of one large room, and of small ones, which have such a picture in all states of the lamps.
+TEXELS = {
+    "arena.shell": 256, "arena.lines": 64, "gymstair.shell": 32, "classroom.desks.far": 64,
+    **{room + ".shell": 144 for room in ("men", "women", "club", "lobby", "gymhall", "gymstore", "way")},
+    **{room + ".shell": 160 for room in ("office", "principal", "wide", "wc", "small")},
+}
+
+
 def texels_of_light(name):
     """Along the side of the picture; 0: one for each face. Light changes slowly, but a floor should
     have a texel every 20 cm."""
+    if name in TEXELS:
+        return TEXELS[name]
     if name.endswith(".shell"):
         return 192
     if name.startswith(("door.", "wc.door.")):

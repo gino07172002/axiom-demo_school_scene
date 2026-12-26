@@ -171,3 +171,66 @@ for (const [n, rooms] of [
   }
   walk.save(dir, `special-${n}f`);
 }
+
+// From the classrooms through the covered way into the gymnasium, on foot.
+new Walk()
+  .call("place", { at: [55.9, 0, -8.4], yaw: 0, pitch: 0 })
+  .wait(10)
+  .check("/focus", "eq", "A-1F/corridor/12/exit-west")
+  .use()
+  .wait(140)
+  .ahead(268)
+  .check("/area", "eq", "C/way-a")
+  .turn(90)
+  .ahead(700)
+  .check("/focus", "eq", "C/entrance/door-north")
+  .use()
+  .wait(110)
+  .ahead(160)
+  .check("/area", "eq", "C/entrance")
+  .call("place", { at: [77.7, 0, -12.6], yaw: 0, pitch: 0 })
+  .wait(10)
+  .check("/focus", "eq", "C/entrance/hall-west")
+  .use()
+  .wait(140)
+  .ahead(260)
+  .check("/area", "eq", "C/arena")
+  .save(dir, "gym-in");
+
+// Up its stairs to the gallery, whose railing holds; and up to the stage.
+new Walk()
+  .call("place", { at: [80.8, 0, -15.6], yaw: 180, pitch: 0 })
+  .wait(5)
+  .ahead(560)
+  .check("/feet/1", "gt", 1.7)
+  .turn(-90)
+  .ahead(140)
+  .turn(-90)
+  .ahead(620)
+  .check("/feet/1", "gt", 3.55)
+  .check("/feet/1", "lt", 3.7)
+  .check("/feet/2", "gt", -15.7)
+  .check("/area", "eq", "C/arena")
+  // Between the columns and the railing.
+  .call("place", { at: [76.75, 3.6, -15.2], yaw: 0, pitch: 0 })
+  .ahead(900)
+  .check("/feet/1", "gt", 3.55)
+  .check("/feet/2", "lt", -28)
+  .call("place", { at: [78.05, 0, -44.4], yaw: 0, pitch: 0 })
+  .wait(10)
+  .check("/focus", "eq", "C/stage/wing-west")
+  .use()
+  .wait(110)
+  .ahead(330)
+  .check("/feet/1", "gt", 0.95)
+  .check("/area", "eq", "C/stage")
+  .save(dir, "gym-up");
+
+// Into every room beside the hall through its own door, and some way on.
+const side = new Walk();
+for (const [id, door, north] of [["men", "door", 11.55], ["women", "door", 15.85], ["club-1", "door", 22.15], ["club-2", "door", 28.15], ["lobby", "hall-south", 37.4]]) {
+  side.call("place", { at: [77.5, 0, -7 - north], yaw: -90, pitch: 0 }).wait(10).check("/focus", "eq", `C/${id}/${door}`).use().wait(130).ahead(130).check("/area", "eq", `C/${id}`);
+}
+side.call("place", { at: [88.9, 0, -16.2], yaw: 180, pitch: 0 }).wait(10).check("/focus", "eq", "C/arena/store-west").use().wait(180).ahead(170).check("/area", "eq", "C/store");
+side.call("place", { at: [100.8, 0, -32.95], yaw: 90, pitch: 0 }).wait(10).check("/focus", "eq", "C/arena/escape-south").use().wait(130).ahead(170).check("/area", "eq", null);
+side.save(dir, "gym-rooms");

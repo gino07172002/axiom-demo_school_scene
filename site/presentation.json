@@ -77,6 +77,8 @@
     { "room": "A-1F/stair" },
     { "room": "A-2F/2-1", "shot": 1 },
     { "room": "A-3F/council" },
+    { "room": "C/arena" },
+    { "room": "C/stage" },
     { "view": { "name": "屋頂", "from": { "eye": [46, 13.4, -2.2], "target": [20, 11.6, -7] }, "to": { "eye": [38, 12.6, -2.6], "target": [12, 11.9, -6.5] }, "seconds": 9, "fov": 52 } }
   ]
 }

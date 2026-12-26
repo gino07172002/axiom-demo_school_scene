@@ -10,7 +10,7 @@ use axiom_runtime::{
     presentation::RenderFrame,
     world::{ActionMap, RuntimeState, RuntimeSystem, FIXED_DT},
 };
-use glam::{Mat4, Quat, Vec3};
+use glam::{Quat, Vec3};
 use rapier3d::prelude::ColliderHandle;
 use school_schema::{distance, Interact, Site, Sky, TimeOfDay, Use, CAMERA, INTERACT, PROBE, SITE, SKY, STEPS, SUN};
 use serde_json::{json, Value};
@@ -19,7 +19,7 @@ use std::{any::Any, collections::{BTreeMap, HashMap}, sync::Arc};
 const REACH: f32 = 2.2;
 /// Seconds of a tour shot that are spent fading in and, again, fading out.
 const FADE: f32 = 0.7;
-/// Half the width of what the sun's shadow covers around a room.
+/// Half the width of what the sun's shadow covers around a room, or as much as a larger one needs.
 const ROOM_SHADOW: f32 = 13.0;
 /// The same elsewhere. The world has a larger one, by which the engine leaves out what casts a shadow.
 const SHADOW: f32 = 26.0;
@@ -169,15 +169,13 @@ pub struct Play {
     probe_slot: usize,
     sky_slot: Option<usize>,
     probes: Probes,
-    /// The box around each entity's mesh, in the entity's space.
-    bounds: HashMap<String, [Vec3; 2]>,
     held: BTreeMap<&'static str, bool>,
     outside: Outside,
     change: Option<Change>,
     /// The time of day whose lamps burn; it becomes `time` in the course of a change.
     lit_time: usize,
-    /// By entity, the index in `site.baked` and the lamp groups there: its own and the corridor's.
-    baked: HashMap<String, (usize, Option<usize>, usize)>,
+    /// By entity, the index in `site.baked` and the lamp groups there: its own and those beside it.
+    baked: HashMap<String, (usize, Option<usize>, Option<usize>)>,
 }
 
 impl Play {
@@ -222,19 +220,12 @@ impl Play {
         let probe_slot = slot(PROBE)?;
         ensure!(state.compiled.entities[probe_slot].reflection_probe.is_some(), "{PROBE} needs render.reflection_probe");
         slot(STEPS)?;
-        let mut bounds = HashMap::new();
-        for entity in &state.compiled.entities {
-            // The build tool tags every mesh with the name of its module.
-            let mesh = entity.components.get("render.static_mesh").and_then(|m| m["tags"][0].as_str());
-            if let Some(b) = mesh.and_then(|m| site.bounds.get(m)) {
-                bounds.insert(entity.id.clone(), b.map(Vec3::from));
-            }
-        }
         let group = |id: &str| site.lamps.iter().position(|g| g.id == id).with_context(|| format!("no lamps {id}"));
         let mut baked = HashMap::new();
         for (i, b) in site.baked.iter().enumerate() {
             let own = b.own.as_deref().map(group).transpose()?;
-            baked.insert(b.entity.clone(), (i, own, group(&b.corridor)?));
+            let corridor = b.corridor.as_deref().map(group).transpose()?;
+            baked.insert(b.entity.clone(), (i, own, corridor));
         }
         for id in site.clocks.iter().flat_map(|c| [&c.hour, &c.minute]) {
             slot(id)?;
@@ -254,7 +245,6 @@ impl Play {
             probe_slot,
             sky_slot: state.compiled.indices.get(SKY).copied(),
             probes: Probes::new(),
-            bounds,
             held: BTreeMap::new(),
             outside: Outside::of(&site.times[0]),
             change: None,
@@ -382,8 +372,7 @@ impl Play {
     }
 
     /// Lit tubes follow the switches. At night no light shines, for rooms have that of `site.baked`.
-    /// By day it depends on where the viewer is: lights pass through walls (GAP: E-02), so indoors
-    /// only those of the same storey do, and the budget goes to the nearest; outdoors first to those
+    /// By day only a few can (GAP: E-03): indoors the nearest of the same storey, outdoors first those
     /// that may be in the picture.
     fn apply_lamps(&mut self, state: &mut RuntimeState) -> Result<()> {
         let (eye, forward, _) = self.look();
@@ -555,8 +544,8 @@ impl Play {
     /// Where the picture has the light on an entity. The engine knows no states. GAP: E-12
     fn baked_state(&self, id: &str) -> Option<[f32; 4]> {
         let (index, own, corridor) = *self.baked.get(id)?;
-        let on = |group: usize| usize::from(self.lamps[group]);
-        Some(self.site.baked[index].states[on(corridor) + 2 * own.map_or(0, on)])
+        let on = |group: Option<usize>| usize::from(group.is_some_and(|g| self.lamps[g]));
+        Some(self.site.baked[index].states[on(corridor) + 2 * on(own)])
     }
 
     fn find_focus(&mut self) {
@@ -626,12 +615,6 @@ impl Play {
         }
         Ok(self.inspect())
     }
-}
-
-/// Orders boxes from the eye outwards; a large one counts as further away than a small one.
-fn nearness(eye: Vec3, model: &Mat4, [min, max]: &[Vec3; 2]) -> f32 {
-    let near = model.inverse().transform_point3(eye);
-    near.distance(near.clamp(*min, *max)) + 0.25 * min.distance(*max)
 }
 
 fn set_enabled(state: &mut RuntimeState, id: &str, on: bool) -> Result<()> {
@@ -737,37 +720,17 @@ impl RuntimeSystem for Play {
         // its doors. While probes are baked it covers all rooms, or the sun would shine into
         // those outside of it. GAP: E-14
         frame.settings.shadow_extent = SHADOW;
-        if let (false, Some(room)) = (baking, area.filter(|a| a.kind != "corridor" && a.kind != "roof")) {
-            frame.settings.shadow_extent = ROOM_SHADOW;
-            frame.shadow_center = Some((Vec3::from(room.min) + Vec3::from(room.max)) / 2.0);
+        if let (false, Some(shade)) = (baking, area.and_then(|a| a.shade)) {
+            let [min, max] = shade.map(Vec3::from);
+            frame.settings.shadow_extent = ROOM_SHADOW.max((max - min).with_y(0.0).length() / 2.0);
+            frame.shadow_center = Some((min + max) / 2.0);
         }
-        // The engine draws in the order of this list. Near and small things first, so that what
-        // they hide is not lit for nothing: the ground lies below everything. GAP: E-17
-        frame.meshes.sort_by_cached_key(|mesh| {
-            // It is transparent, and those are drawn in this order too: panes come after it.
-            if mesh.id == SKY {
-                return 0;
-            }
-            let rank = self.bounds.get(&mesh.id).map_or(f32::MAX, |b| nearness(eye, &mesh.model, b));
-            (rank * 1000.0) as u32
-        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn what_hides_comes_before_what_is_hidden() {
-        let eye = Vec3::new(3.0, 1.5, -4.0);
-        let rank = |at: [f32; 3], b: [[f32; 3]; 2]| nearness(eye, &Mat4::from_translation(at.into()), &b.map(Vec3::from));
-        let desks = rank([0.0; 3], [[2.5, 0.0, -7.0], [7.8, 0.8, -0.5]]);
-        let room = rank([0.0; 3], [[0.0, -0.2, -7.6], [9.0, 3.6, 0.1]]);
-        let next_room = rank([9.0, 0.0, 0.0], [[0.0, -0.2, -7.6], [9.0, 3.6, 0.1]]);
-        let ground = rank([0.0; 3], [[-90.0, -0.6, -60.0], [110.0, 1.5, 110.0]]);
-        assert!(desks < room && room < next_room && next_room < ground);
-    }
 
     #[test]
     fn a_change_begins_and_ends_with_the_two_times_of_day() {

@@ -1,0 +1,39 @@
+{
+  "name": "舞台",
+  "size": [26, 7.2, 7],
+  "open": true,
+  "parts": [
+    { "mesh": "stage.shell" },
+    { "mesh": "stage.fit" }
+  ],
+  "lamps": {
+    "fixture": "stage.lamps",
+    "light": [
+      { "at": [13, 5.6, -2.35], "size": [14, 2.4], "intensity": 4.5, "range": 9 },
+      { "at": [2.6, 5.6, -4.4], "size": [0.5, 0.5], "intensity": 1.6, "range": 8 },
+      { "at": [23.4, 5.6, -4.4], "size": [0.5, 0.5], "intensity": 1.6, "range": 8 }
+    ]
+  },
+  "arrive": { "at": [9.4, 1, -2.6], "yaw": 160 },
+  "shots": [
+    { "from": { "eye": [8.6, 2.7, -5.6], "target": [14.5, 2.4, 14] }, "to": { "eye": [11, 2.6, -4.6], "target": [14, 2.2, 14] }, "seconds": 9, "fov": 60 },
+    { "from": { "eye": [13, 2.2, 15], "target": [13, 3.4, 0] }, "to": { "eye": [13, 2.6, 8.5], "target": [13, 3.6, -2] }, "seconds": 9, "fov": 56 }
+  ],
+  "use": [
+    {
+      "id": "wing-west", "name": "舞台袖的門", "mesh": "door.steel", "at": [1.6, 0, 0], "yaw": 0,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": -95, "seconds": 1.0 }, "sound": "door.swing"
+    },
+    {
+      "id": "wing-east", "name": "舞台袖的門", "mesh": "door.steel", "at": [24.4, 0, 0], "yaw": 180,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": 95, "seconds": 1.0 }, "sound": "door.swing"
+    },
+    {
+      "id": "switch", "name": "舞台電燈", "mesh": "switch.plate", "at": [3.3, 2.1, -0.09], "yaw": 180,
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

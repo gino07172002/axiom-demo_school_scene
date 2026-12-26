@@ -1,0 +1,51 @@
+{
+  "name": "体育館",
+  "size": [26, 10.4, 32],
+  "open": true,
+  "parts": [
+    { "mesh": "arena.shell" },
+    { "mesh": "arena.frame" },
+    { "mesh": "arena.fit" },
+    { "mesh": "arena.lines", "small": true }
+  ],
+  "lamps": {
+    "fixture": "arena.lamps",
+    "light": { "at": [13, 7.4, -16], "size": [18, 24], "intensity": 5, "range": 20 }
+  },
+  "daylight": [
+    { "at": [25.7, 5.95, -16], "yaw": 90, "size": [30, 2.4], "range": 26 },
+    { "at": [0.3, 5.95, -16], "yaw": -90, "size": [30, 2.4], "range": 26 }
+  ],
+  "arrive": { "at": [2.1, 0, -2.2], "yaw": 35 },
+  "shots": [
+    { "from": { "eye": [2.4, 2, -2.6], "target": [15, 2.6, -25] }, "to": { "eye": [6.6, 2.6, -5], "target": [14.5, 3, -27] }, "seconds": 10, "fov": 62 },
+    { "from": { "eye": [25.2, 5.3, -3.2], "target": [8, 1.6, -24] }, "to": { "eye": [25.2, 5.3, -12], "target": [7, 1.8, -31] }, "seconds": 9, "fov": 62 }
+  ],
+  "use": [
+    {
+      "id": "store-west", "name": "体育倉庫的門", "mesh": "door.store", "at": [12.0, 0, -0.15],
+      "center": [0.91, 1.24, 0], "half": [0.91, 1.24, 0.06],
+      "action": { "kind": "slide", "offset": [-1.72, 0, 0], "seconds": 1.4 }, "sound": "door.slide"
+    },
+    {
+      "id": "store-east", "name": "体育倉庫的門", "mesh": "door.store", "at": [13.78, 0, -0.15],
+      "center": [0.91, 1.24, 0], "half": [0.91, 1.24, 0.06],
+      "action": { "kind": "slide", "offset": [1.72, 0, 0], "seconds": 1.4 }, "sound": "door.slide"
+    },
+    {
+      "id": "escape-south", "name": "非常口", "mesh": "door.steel", "at": [26.1, 0, -18], "yaw": 90,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": -95, "seconds": 1.0 }, "sound": "door.swing"
+    },
+    {
+      "id": "escape-north", "name": "非常口", "mesh": "door.steel", "at": [26.1, 0, -19.8], "yaw": -90,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": 95, "seconds": 1.0 }, "sound": "door.swing"
+    },
+    {
+      "id": "switch", "name": "体育館電燈", "mesh": "switch.plate", "at": [3.4, 1.1, -0.09], "yaw": 180,
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

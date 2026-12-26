@@ -1,0 +1,29 @@
+{
+  "name": "部室",
+  "size": [6, 2.8, 6],
+  "parts": [
+    { "mesh": "club.shell" },
+    { "mesh": "club.fit" }
+  ],
+  "lamps": {
+    "fixture": "club.lamps",
+    "light": { "at": [2.9, 2.7, -3], "size": [3, 1.6], "intensity": 3.3, "range": 7 }
+  },
+  "daylight": { "at": [0.16, 1.7, -3], "yaw": -90, "size": [2.9, 1.4], "range": 8 },
+  "arrive": { "at": [5.1, 0, -0.9], "yaw": 305 },
+  "shots": [
+    { "from": { "eye": [5.5, 1.7, -0.6], "target": [1.4, 0.9, -4.4] }, "to": { "eye": [4.7, 1.6, -1.1], "target": [0.9, 0.9, -4.2] }, "seconds": 8, "fov": 66 }
+  ],
+  "use": [
+    {
+      "id": "door", "name": "部室的門", "mesh": "door.steel", "at": [6, 0, -0.2], "yaw": 90,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": -95, "seconds": 1.0 }, "sound": "door.swing"
+    },
+    {
+      "id": "switch", "name": "電燈", "mesh": "switch.plate", "at": [5.91, 1.1, -1.4], "yaw": -90,
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

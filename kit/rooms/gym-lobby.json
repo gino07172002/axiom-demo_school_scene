@@ -1,0 +1,43 @@
+{
+  "name": "体育館側門",
+  "size": [6, 2.8, 6],
+  "parts": [
+    { "mesh": "lobby.shell" },
+    { "mesh": "lobby.fit" }
+  ],
+  "lamps": {
+    "fixture": "changing.lamps",
+    "light": { "at": [3, 2.7, -3.7], "size": [3.4, 4], "intensity": 3.3, "range": 7 }
+  },
+  "arrive": { "at": [2.2, 0, -4.4], "yaw": 110 },
+  "shots": [
+    { "from": { "eye": [0.6, 1.7, -4.9], "target": [4.6, 1, -0.8] }, "to": { "eye": [1.6, 1.6, -4.6], "target": [5.6, 1.1, -2.4] }, "seconds": 8, "fov": 66 }
+  ],
+  "use": [
+    {
+      "id": "door-south", "name": "体育館側門", "mesh": "door.swing", "at": [-0.09, 0, -3.48], "yaw": 90,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": 100, "seconds": 1.0, "both_ways": true }, "sound": "door.swing"
+    },
+    {
+      "id": "door-north", "name": "体育館側門", "mesh": "door.swing", "at": [-0.09, 0, -5.28], "yaw": -90,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": -100, "seconds": 1.0, "both_ways": true }, "sound": "door.swing"
+    },
+    {
+      "id": "hall-south", "name": "通往体育館的門", "mesh": "door.swing", "at": [6, 0, -3.48], "yaw": 90,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": 100, "seconds": 1.0, "both_ways": true }, "sound": "door.swing"
+    },
+    {
+      "id": "hall-north", "name": "通往体育館的門", "mesh": "door.swing", "at": [6, 0, -5.28], "yaw": -90,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": -100, "seconds": 1.0, "both_ways": true }, "sound": "door.swing"
+    },
+    {
+      "id": "switch", "name": "電燈", "mesh": "switch.plate", "at": [5.91, 1.1, -5.6], "yaw": -90,
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

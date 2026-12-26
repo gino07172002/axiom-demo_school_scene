@@ -25,7 +25,8 @@ const at = ([x, y, z], target) => {
   const inside = [0, -32].some((n) => z < n && z > n - 10);
   return call("place", { at: [x, inside ? 3.6 * Math.floor(y / 3.6) : 0, z], yaw: Math.atan2(a, -c) * deg, pitch: Math.atan2(b, Math.hypot(a, c)) * deg });
 };
-const save = (name, shots) => fs.writeFileSync(path.join(dir, `shots-${name}.json`), JSON.stringify({ default_wait_frames: 40, default_fov: 60, shots }, null, 1) + "\n");
+// The first one waits until the probes were baked again after the start (probes.rs, SETTLED).
+const save = (name, [first, ...others], shots = [{ ...first, wait_frames: 400 }, ...others]) => fs.writeFileSync(path.join(dir, `shots-${name}.json`), JSON.stringify({ default_wait_frames: 40, default_fov: 60, shots }, null, 1) + "\n");
 
 const FRONT = { eye: [66, 7.5, 36], target: [28, 4.6, 0], fov: 50 };
 const ADMIN = { eye: [40, 1.6, -13.2], target: [22, 6.2, -32], fov: 64 };
@@ -56,6 +57,8 @@ const inside = {
   "A-2F/2-2": { eye: [15.1, 5.2, -1.2], target: [22, 4.7, -5.2] },
   "B-2F/library": { eye: [6.1, 5.2, B - 5.6], target: [11.9, 4.45, B - 2.2] },
   "B-1F/staff": { eye: [28.5, 1.7, B - 6.7], target: [34.4, 0.85, B - 2.6] },
+  // Between the hall and another club.
+  "C/club-1": { eye: [75.5, 1.6, -29.0], target: [71.2, 0.9, -33.2] },
 };
 const dark = [];
 const all = site.lamps.map((g) => g.id);

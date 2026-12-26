@@ -1,7 +1,7 @@
 //! Places the kit's modules and writes the world.
 use crate::{
-    check::{floor_file, room_file, Block, Problems, CAMPUS, CORRIDORS, PRESENTATION},
-    describe::{Bay, Building, Floor, Lamps, Part, Placed, Room, Source, UsePart, Window},
+    check::{building_file, floor_file, room_file, Block, Problems, CAMPUS, CORRIDORS, PRESENTATION},
+    describe::{Building, Floor, Lamps, Part, Placed, Room, Source, UsePart, Window},
 };
 use anyhow::{ensure, Context, Result};
 use glam::{Quat, Vec3};
@@ -18,10 +18,27 @@ const NORTH: f32 = 10.18;
 /// Where the sky's files are in the pack.
 pub const SKY_SHADER: &str = "sky/sky.wgsl";
 pub const SKY_PICTURE: &str = "sky/sky.png";
-/// Metres from the fence of a roof at which its wires show.
-const FENCE: f32 = 9.0;
 /// Lamps up to this far from somebody's head, in metres, must all be able to shine at once.
 const SPILL: f32 = 6.0;
+/// How far into the walls around it a light shines, so that its end does not show on them. Less than
+/// half of the thinnest wall, or it would draw a line in the next room.
+const WALL: f32 = 0.05;
+/// Behind the wall of the corridor's windows.
+const CORRIDOR: f32 = -10.0;
+
+/// Opposite corners.
+type Box3 = [[f32; 3]; 2];
+
+/// The box around two.
+fn both([a, b]: Box3, [c, d]: Box3) -> Box3 {
+    [round(Vec3::from(a).min(c.into())), round(Vec3::from(b).max(d.into()))]
+}
+
+/// `render.light.clip` for a light that ends in the walls around a box in the world.
+fn clip(at: [f32; 3], turn: Quat, [min, max]: Box3) -> Value {
+    let (min, max, back) = (Vec3::from(min) - WALL, Vec3::from(max) + WALL, turn.inverse());
+    json!({"half": round((back * ((max - min) / 2.0)).abs()), "offset": round(back * ((min + max) / 2.0 - Vec3::from(at)))})
+}
 
 pub struct Built {
     pub world: Value,
@@ -90,6 +107,16 @@ fn round(v: Vec3) -> [f32; 3] {
     v.to_array().map(tidy)
 }
 
+/// Where a room's probe counts: up to the middle of its floor and ceiling.
+fn hollow([width, height, depth]: [f32; 3]) -> Box3 {
+    [[0.0, -0.25, -depth - 0.05], [width, height + 0.25, 0.05]]
+}
+
+/// Where the picture for a room's probe is taken: at the height of eyes, in a hall above them.
+fn eye_of([w, h, d]: [f32; 3]) -> [f32; 3] {
+    [w / 2.0, (h * 0.4).max(1.7), -d / 2.0]
+}
+
 struct Composer<'a> {
     source: &'a Source,
     entities: Vec<Value>,
@@ -116,17 +143,36 @@ struct Composer<'a> {
 struct Lit<'s> {
     kind: &'s str,
     own: Option<&'s str>,
-    corridor: &'s str,
+    corridor: Option<&'s str>,
     /// On the last storey, where some things have a light of their own.
     top: bool,
 }
 
 /// Windows from the first to the last metre of a storey, and the rooms behind them.
 struct Glass {
-    room: String,
+    light: String,
     window: Window,
     glass: [f32; 2],
     rooms: [f32; 2],
+    /// To the corridor.
+    open: bool,
+}
+
+/// A room that is to be placed.
+struct Entry<'a> {
+    id: &'a str,
+    /// A file in kit/rooms.
+    kind: &'a str,
+    /// Instead of that of its kind.
+    name: Option<&'a str>,
+    /// Where the storey's description names it.
+    field: String,
+    /// Where it begins on its storey, if that is a row of bays.
+    x: Option<f32>,
+    /// Where light gets from it, in the world: it, and what lies open to it.
+    reach: Box3,
+    /// `Area.shade`.
+    shade: Option<Box3>,
 }
 
 /// A storey while it is filled with rooms.
@@ -134,7 +180,8 @@ struct Glass {
 struct Storey<'a> {
     id: &'a str,
     file: &'a str,
-    corridor: &'a str,
+    /// The lamps that shine into its rooms besides their own.
+    corridor: Option<&'a str>,
     /// Counted from 0, and how many there are for the stairs: an open roof is one of them.
     level: usize,
     levels: usize,
@@ -164,7 +211,6 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
             tour: vec![],
             lamp_budget: p.lamp_budget,
             daylight_budget: p.daylight_budget,
-            bounds: BTreeMap::new(),
         },
         groups: BTreeMap::new(),
         owners: vec![],
@@ -186,7 +232,11 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
         c.entity(SKY.into(), json!({"core.transform": frame.transform(), "render.static_mesh": visual, "render.material": {"id": SKY}}))?;
     }
     for (placed, (building, floors)) in source.campus.buildings.iter().zip(&source.buildings) {
-        c.building(placed, building, floors)?;
+        if building.spaces.is_empty() {
+            c.building(placed, building, floors)?;
+        } else {
+            c.spaces(placed, building)?;
+        }
     }
     c.tour();
     // A roof has no corridor, and the head of the stairs may be without lamps.
@@ -194,7 +244,7 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
         probe.lamps.retain(|g| c.groups.contains_key(g));
     }
     let groups = &c.groups;
-    c.site.baked.retain(|b| groups.contains_key(&b.corridor));
+    c.site.baked.retain(|b| b.corridor.as_ref().map_or(true, |c| groups.contains_key(c)));
     c.site.lamps = std::mem::take(&mut c.groups).into_values().collect();
     c.examine(problems);
     c.finish()
@@ -212,12 +262,9 @@ impl<'a> Composer<'a> {
     }
 
     fn mesh(&mut self, id: &str, mesh: &str, shadow: bool) -> Result<Value> {
-        let module = self.source.kit.modules.get(mesh);
-        let module = module.with_context(|| format!("the kit has no module {mesh}"))?;
+        ensure!(self.source.kit.modules.contains_key(mesh), "the kit has no module {mesh}");
         self.placed.push((id.to_owned(), mesh.to_owned()));
-        self.site.bounds.insert(mesh.to_owned(), [module.min, module.max]);
-        // Its file may become one of several modules (bundle.rs); the tag stays.
-        Ok(json!({"mesh": mesh, "cast_shadow": shadow, "tags": [mesh]}))
+        Ok(json!({"mesh": mesh, "cast_shadow": shadow}))
     }
 
     /// The light of the lamps on an entity that is about to be made: on what is at `place` of a room
@@ -227,7 +274,7 @@ impl<'a> Composer<'a> {
         let top = room.filter(|_| by.top).and_then(|r| r.get(&format!("{place}/top")));
         if let Some(lit) = top.or_else(|| room?.get(place)) {
             self.lit.insert(id.clone(), json!({"map": lit.map, "scale_offset": lit.states[0]}));
-            let (own, corridor) = (by.own.map(str::to_owned), by.corridor.to_owned());
+            let (own, corridor) = (by.own.map(str::to_owned), by.corridor.map(str::to_owned));
             self.site.baked.push(Baked { entity: id, own, corridor, states: lit.states });
         }
     }
@@ -268,7 +315,7 @@ impl<'a> Composer<'a> {
                 let id = if kind == "end" { format!("{of}/end-{end}") } else { format!("{of}/{kind}/{end}") };
                 let mesh = format!("{kind}.{end}");
                 if kind == "end" {
-                    c.light_of(id.clone(), Lit { kind: "corridor", own: None, corridor: &format!("{of}/corridor"), top: false }, &mesh);
+                    c.light_of(id.clone(), Lit { kind: "corridor", own: None, corridor: Some(&format!("{of}/corridor")), top: false }, &mesh);
                 }
                 c.place(id, &mesh, frame.child([x, 0.0, 0.0], 0.0), true)?;
             }
@@ -295,14 +342,14 @@ impl<'a> Composer<'a> {
         let file = floor_file(building.floors.last().map_or("", String::as_str));
         let id = building.roof.as_ref().map_or("", |r| &r.id);
         let corridor = format!("{id}/corridor");
-        let on = Storey { id, file: &file, corridor: &corridor, level: floors.len(), levels };
+        let on = Storey { id, file: &file, corridor: Some(&corridor), level: floors.len(), levels };
         if building.roof.is_some() {
             let exits: Vec<bool> = top.bays.iter().map(|b| self.source.rooms[&b.room].roof.is_some()).collect();
             for (end, x, out) in [("west", 0.0, exits.first()), ("east", length, exits.last())] {
                 // The house of the stairs stands at the edge itself.
                 let (mesh, from) = if out == Some(&true) { ("roof.fence.side", NORTH - 2.5) } else { ("roof.fence.end", SOUTH) };
                 let x = if end == "west" { -0.12 } else { x + 0.12 };
-                self.fence(format!("{id}/fence-{end}"), mesh, frame.child([x, 0.0, -from], 90.0))?;
+                self.place(format!("{id}/fence-{end}"), mesh, frame.child([x, 0.0, -from], 90.0), false)?;
             }
         }
         let mut first = 0;
@@ -310,15 +357,15 @@ impl<'a> Composer<'a> {
             let room = &self.source.rooms[&entry.room];
             let at = frame.child([first as f32 * bay, 0.0, 0.0], 0.0);
             if let (Some(_), Some(exit)) = (&building.roof, &room.roof) {
-                self.room(entry, n, room, at, first as f32 * bay, on)?;
+                self.room(self.bay(entry, n, room, at, first as f32 * bay), room, at, on)?;
                 let id = format!("{id}/{}", entry.id);
-                let by = Lit { kind: &entry.room, own: None, corridor: &corridor, top: true };
+                let by = Lit { kind: &entry.room, own: None, corridor: Some(&corridor), top: true };
                 self.light_of(format!("{id}/{}", exit.mesh), by, "roof");
                 self.place(format!("{id}/{}", exit.mesh), &exit.mesh, at, true)?;
                 for (k, part) in exit.uses.iter().enumerate() {
                     let from = Origin { file: room_file(&entry.room), field: format!("roof.use[{k}]") };
                     self.light_of(format!("{id}/{}", part.id), by, &format!("roof/{}", part.id));
-                    self.usable(&id, &id, &corridor, part, at, from)?;
+                    self.usable(&id, &id, Some(&corridor), part, at, from)?;
                 }
                 if let (Some(roof), false) = (&building.roof, self.origins.contains_key(on.id)) {
                     let from = Origin { file: room_file(&entry.room), field: "roof.arrive".into() };
@@ -329,13 +376,13 @@ impl<'a> Composer<'a> {
                     let at = frame.child([i as f32 * bay, 0.0, 0.0], 0.0);
                     self.place(format!("{}/roof/{i}", building.id), "roof.bay", at, true)?;
                     if building.roof.is_some() {
-                        self.fence(format!("{id}/fence-south-{i}"), "roof.fence", at.child([0.0, 0.0, 0.02 - SOUTH], 0.0))?;
+                        self.place(format!("{id}/fence-south-{i}"), "roof.fence", at.child([0.0, 0.0, 0.02 - SOUTH], 0.0), false)?;
                     }
                 }
             }
             for i in (first..first + room.bays).filter(|_| building.roof.is_some()) {
                 let at = frame.child([i as f32 * bay, 0.0, -0.02 - NORTH], 0.0);
-                self.fence(format!("{id}/fence-north-{i}"), "roof.fence", at)?;
+                self.place(format!("{id}/fence-north-{i}"), "roof.fence", at, false)?;
             }
             first += room.bays;
         }
@@ -345,9 +392,63 @@ impl<'a> Composer<'a> {
                 let name = format!("{}/{}-{n}", roof.id, part.mesh);
                 self.part(name, None, part, &part.mesh, frame)?;
             }
-            self.area(&roof.id, &roof.name, "roof", &roof.id, frame, [0.0, -0.3, -10.2], [length, 3.4, 0.2]);
+            self.area(&roof.id, &roof.name, "roof", &roof.id, frame, [0.0, -0.3, -10.2], [length, 3.4, 0.2], None);
         }
         Ok(())
+    }
+
+    /// Rooms that stand freely in a building.
+    fn spaces(&mut self, placed: &Placed, building: &'a Building) -> Result<()> {
+        let source = self.source;
+        let (base, file) = (Frame::new(placed.at, placed.yaw), building_file(&placed.file));
+        for (n, part) in building.parts.iter().enumerate() {
+            self.part(format!("{}/{}-{n}", building.id, part.mesh), None, part, &part.mesh, base)?;
+        }
+        let kit = &source.kit;
+        let boxes = building.spaces.iter().map(|s| {
+            let [w, h, d] = source.rooms[&s.room].extent(kit.bay);
+            (s.id.as_str(), base.child(s.at, s.yaw).around([[0.0, 0.0, -d], [w, h, 0.0]]))
+        });
+        let boxes: BTreeMap<&str, Box3> = boxes.collect();
+        // The large rooms are seen through the doors of the small ones.
+        let indoors = || building.spaces.iter().filter(|s| !source.rooms[&s.room].outside);
+        let all = indoors().map(|s| boxes[s.id.as_str()]).reduce(both);
+        for (i, space) in building.spaces.iter().enumerate() {
+            let room = &source.rooms[&space.room];
+            let corridor = space.beside.as_ref().map(|b| format!("{}/{b}", building.id));
+            let on = Storey { id: &building.id, file: &file, corridor: corridor.as_deref(), level: 0, levels: 1 };
+            let own = boxes[space.id.as_str()];
+            let entry = Entry {
+                id: &space.id,
+                kind: &space.room,
+                name: space.name.as_deref(),
+                field: format!("spaces[{i}]"),
+                x: None,
+                reach: space.beside.as_ref().filter(|_| room.open).map_or(own, |b| both(own, boxes[b.as_str()])),
+                shade: all.filter(|_| !room.outside),
+            };
+            self.room(entry, room, base.child(space.at, space.yaw), on)?;
+        }
+        // The one that is always there is that of the largest room. A box around all rooms would
+        // also hold what is outdoors: the walls above the low ones.
+        let area = |s: &&crate::describe::Space| {
+            let [w, _, d] = source.rooms[&s.room].extent(kit.bay);
+            (w * d) as i32
+        };
+        let Some(largest) = indoors().max_by_key(area) else { return Ok(()) };
+        let id = format!("{}/{}", building.id, largest.id);
+        let lamps = if self.groups.contains_key(&id) { vec![id] } else { vec![] };
+        let (frame, size) = (base.child(largest.at, largest.yaw), source.rooms[&largest.room].extent(kit.bay));
+        self.probe(format!("{}/all", building.id), &building.id, ProbeKind::Storey, frame, eye_of(size), hollow(size), lamps);
+        Ok(())
+    }
+
+    /// A room of a storey that is a row of them.
+    fn bay<'b>(&self, bay: &'b crate::describe::Bay, n: usize, room: &Room, at: Frame, x: f32) -> Entry<'b> {
+        let [w, h, d] = room.extent(self.source.kit.bay);
+        let reach = at.around([[0.0, 0.0, if room.open { CORRIDOR } else { -d }], [w, h, 0.0]]);
+        let shade = Some(at.around([[0.0, 0.0, -d], [w, h, 0.0]]));
+        Entry { id: &bay.id, kind: &bay.room, name: None, field: format!("bays[{n}]"), x: Some(x), reach, shade }
     }
 
     /// Something that stands somewhere, with its stand-in for the distance: that from `space`, or
@@ -379,21 +480,14 @@ impl<'a> Composer<'a> {
         Ok(())
     }
 
-    /// A length of the fence around a roof that people get to; its wires only flicker from afar.
-    fn fence(&mut self, id: String, mesh: &str, at: Frame) -> Result<()> {
-        self.stand_in(&id, &format!("{mesh}.far"), at, false, FENCE, None)?;
-        self.place(id, mesh, at, false)
-    }
-
-    /// `x` is where the room begins on its storey.
-    fn room(&mut self, entry: &Bay, n: usize, room: &'a Room, at: Frame, x: f32, on: Storey) -> Result<()> {
+    fn room(&mut self, entry: Entry, room: &'a Room, at: Frame, on: Storey) -> Result<()> {
         let id = format!("{}/{}", on.id, entry.id);
-        let file = room_file(&entry.room);
-        let width = room.bays as f32 * self.source.kit.bay;
-        let depth = if room.open { -7.58 } else { -7.5 };
-        let space = [[0.0, -0.3, depth], [width, 3.4, 0.0]];
+        let file = room_file(entry.kind);
+        let [width, height, depth] = room.extent(self.source.kit.bay);
+        let beyond = if room.open { 0.08 } else { 0.0 };
+        let space = [[0.0, -0.3, -depth - beyond], [width, height, 0.0]];
         let own = room.lamps.as_ref().filter(|l| l.group.is_none()).map(|_| id.as_str());
-        let by = Lit { kind: &entry.room, own, corridor: on.corridor, top: on.level + 1 == on.levels };
+        let by = Lit { kind: entry.kind, own, corridor: on.corridor, top: on.level + 1 == on.levels };
         for (n, part) in room.parts.iter().enumerate() {
             if !part.on.holds(on.level, on.levels) {
                 continue;
@@ -406,37 +500,45 @@ impl<'a> Composer<'a> {
             }
             self.part(name, Some(space), part, &mesh, at)?;
         }
-        if let Some(window) = &room.daylight {
-            let (middle, half) = (x + window.at[0], window.size[0] / 2.0);
-            let (glass, rooms) = ([middle - half, middle + half], [x, x + width]);
-            self.windows.push(Glass { room: id.clone(), window: *window, glass, rooms });
+        for (i, window) in room.daylight.iter().enumerate() {
+            let light = if i == 0 { format!("{id}/daylight") } else { format!("{id}/daylight-{i}") };
+            if let Some(x) = entry.x {
+                let (middle, half) = (x + window.at[0], window.size[0] / 2.0);
+                let (glass, rooms) = ([middle - half, middle + half], [x, x + width]);
+                self.windows.push(Glass { light, window: *window, glass, rooms, open: room.open });
+            } else {
+                self.daylight(light, on.id, window, at.child(window.at, window.yaw), window.size[0], at.around(space), entry.reach)?;
+            }
         }
-        for i in 0..room.bays {
+        for (i, facade) in (0..room.bays).filter_map(|i| Some((i, room.facade.as_ref()?))) {
             let place = at.child([i as f32 * self.source.kit.bay, 0.0, 0.0], 0.0);
             self.light_of(format!("{id}/facade-{i}"), by, &format!("facade/{i}"));
-            self.place(format!("{id}/facade-{i}"), &room.facade, place, true)?;
+            self.place(format!("{id}/facade-{i}"), facade, place, true)?;
         }
-        if let (Some(text), Some(hang)) = (room.plate_of(&entry.id), room.sign) {
+        if let (Some(text), Some(hang)) = (room.plate_of(entry.id), room.sign) {
             self.light_of(format!("{id}/sign"), by, "sign");
             self.place(format!("{id}/sign"), &format!("sign.{text}"), at.child(hang, 0.0), false)?;
         }
         if let Some(lamps) = &room.lamps {
-            let group = if lamps.group.is_some() { on.corridor } else { &id };
+            let group = on.corridor.filter(|_| lamps.group.is_some()).unwrap_or(&id);
             self.light_of(format!("{id}/lamps"), by, "lamps");
             self.fixture(&id, group, on.id, lamps, at)?;
-            self.light(&id, group, lamps, at, lamps.light.size[0])?;
+            self.light(&id, group, lamps, at, None, entry.reach)?;
         }
         for (i, part) in room.uses.iter().enumerate() {
             let from = Origin { file: file.clone(), field: format!("use[{i}]") };
             self.light_of(format!("{id}/{}", part.id), by, &part.id);
             self.usable(&id, &id, on.corridor, part, at, from)?;
         }
-        let name = room.title(&entry.id);
-        self.area(&id, &name, &entry.room, on.id, at, space[0], space[1]);
+        let name = entry.name.map_or_else(|| room.title(entry.id), str::to_owned);
+        self.area(&id, &name, entry.kind, on.id, at, space[0], space[1], entry.shade);
         // A probe holds the light of its room, so a closed room does not glow with the sky.
-        let lamps = by.own.into_iter().chain([on.corridor]).map(str::to_owned).collect();
-        self.probe(id.clone(), on.id, ProbeKind::Room, at, [width / 2.0, 1.7, -3.75], [[0.0, -0.25, -7.55], [width, 3.65, 0.05]], lamps);
-        self.origins.insert(format!("{id} lamps"), Origin { file: on.file.into(), field: format!("bays[{n}]") });
+        if !room.outside {
+            let lamps = by.own.into_iter().chain(on.corridor).map(str::to_owned).collect();
+            let size = [width, height, depth];
+            self.probe(id.clone(), on.id, ProbeKind::Room, at, eye_of(size), hollow(size), lamps);
+        }
+        self.origins.insert(format!("{id} lamps"), Origin { file: on.file.into(), field: entry.field });
         self.stop(&id, &name, at.pose(&room.arrive), Origin { file, field: "arrive".into() });
         self.rooms.insert(id, (at, room, name));
         Ok(())
@@ -451,12 +553,13 @@ impl<'a> Composer<'a> {
         let source = self.source;
         let bay = source.kit.bay;
         let corridor = format!("{}/corridor", floor.id);
-        let on = Storey { id: &floor.id, file, corridor: &corridor, level, levels };
+        let on = Storey { id: &floor.id, file, corridor: Some(&corridor), level, levels };
         let mut first = 0;
         for (n, entry) in floor.bays.iter().enumerate() {
             let room = &source.rooms[&entry.room];
             let x = first as f32 * bay;
-            self.room(entry, n, room, frame.child([x, 0.0, 0.0], 0.0), x, on)?;
+            let at = frame.child([x, 0.0, 0.0], 0.0);
+            self.room(self.bay(entry, n, room, at, x), room, at, on)?;
             first += room.bays;
         }
         self.daylights(&floor.id, frame)?;
@@ -467,7 +570,7 @@ impl<'a> Composer<'a> {
             let kind = kind.with_context(|| format!("no corridor kind {name}"))?;
             let at = frame.child([i as f32 * bay, 0.0, 0.0], 0.0);
             let id = format!("{corridor}/{i}");
-            let by = Lit { kind: "corridor", own: None, corridor: &corridor, top: false };
+            let by = Lit { kind: "corridor", own: None, corridor: Some(&corridor), top: false };
             self.light_of(id.clone(), by, name);
             self.light_of(format!("{id}/lamps"), by, &format!("{name}/lamps"));
             self.place(id.clone(), &kind.mesh, at, true)?;
@@ -475,19 +578,22 @@ impl<'a> Composer<'a> {
             for (k, part) in kind.uses.iter().enumerate() {
                 let from = Origin { file: CORRIDORS.into(), field: format!("kinds.{name}.use[{k}]") };
                 self.light_of(format!("{id}/{}", part.id), by, &format!("{name}/{}", part.id));
-                self.usable(&id, &corridor, &corridor, part, at, from)?;
+                self.usable(&id, &corridor, Some(&corridor), part, at, from)?;
             }
         }
         let length = first as f32 * bay;
         // The lamps of a corridor are one long light, or a long one would need more than there are.
-        self.light(&corridor, &corridor, lamps, frame.child([(length - bay) / 2.0, 0.0, 0.0], 0.0), length - bay + lamps.light.size[0])?;
+        // Some of the rooms beside it are open, so it does not end at their walls.
+        let reach = frame.around([[0.0, 0.0, CORRIDOR], [length, 3.4, 0.0]]);
+        self.light(&corridor, &corridor, lamps, frame.child([(length - bay) / 2.0, 0.0, 0.0], 0.0), Some(length - bay), reach)?;
         if let Some(window) = &source.corridors.daylight {
             let [x, y, z] = window.at;
             let at = frame.child([length / 2.0 + x, y, z], 180.0);
-            self.daylight(&corridor, &floor.id, window, at, length - bay + window.size[0], (frame, [[0.0, -0.3, -10.0], [length, 3.4, -7.5]]))?;
+            let hall = frame.around([[0.0, -0.3, CORRIDOR], [length, 3.4, -7.5]]);
+            self.daylight(format!("{corridor}/daylight"), &floor.id, window, at, length - bay + window.size[0], hall, reach)?;
         }
         let name = format!("{} 走廊", floor.name);
-        self.area(&corridor, &name, "corridor", &floor.id, frame, [0.0, -0.3, -10.0], [length, 3.4, -7.5]);
+        self.area(&corridor, &name, "corridor", &floor.id, frame, [0.0, -0.3, -10.0], [length, 3.4, -7.5], None);
         self.origins.insert(format!("{corridor} lamps"), Origin { file: file.into(), field: "bays".into() });
         let middle = Pose { at: [length / 2.0, 0.0, -8.8], yaw: -90.0, pitch: 0.0 };
         self.stop(&corridor, &name, frame.pose(&middle), Origin { file: file.into(), field: "bays".into() });
@@ -519,6 +625,7 @@ impl<'a> Composer<'a> {
                 let same = |a: f32, b: f32| (a - b).abs() < 1e-3;
                 let (a, b) = (&g.window, &next.window);
                 same(g.rooms[1], next.rooms[0])
+                    && g.open == next.open
                     && [(a.at[1], b.at[1]), (a.at[2], b.at[2]), (a.size[1], b.size[1]), (a.range, b.range)].iter().all(|(a, b)| same(*a, *b))
             };
             match runs.last_mut().filter(|g| alike(g)) {
@@ -526,9 +633,10 @@ impl<'a> Composer<'a> {
                 None => runs.push(next),
             }
         }
-        for Glass { room, window, glass: [from, to], rooms: [west, east] } in runs {
+        for Glass { light, window, glass: [from, to], rooms: [west, east], open } in runs {
             let at = frame.child([(from + to) / 2.0, window.at[1], window.at[2]], 0.0);
-            self.daylight(&room, floor, &window, at, to - from, (frame, [[west, -0.3, -7.5], [east, 3.4, 0.0]]))?;
+            let rooms = |depth| frame.around([[west, -0.3, depth], [east, 3.4, 0.0]]);
+            self.daylight(light, floor, &window, at, to - from, rooms(-7.5), rooms(if open { CORRIDOR } else { -7.5 }))?;
         }
         Ok(())
     }
@@ -594,29 +702,38 @@ impl<'a> Composer<'a> {
     /// Buildings stand apart from each other and on the ground.
     fn plots(&self, problems: &mut Problems) {
         let kit = &self.source.kit;
-        let plots: Vec<Block> = self
+        // Which building it is, where that is said, and the ground it takes.
+        let plots: Vec<(usize, String, String, Block)> = self
             .source
             .campus
             .buildings
             .iter()
             .zip(&self.source.buildings)
-            .map(|(placed, (_, floors))| {
-                let length = floors.first().map_or(0.0, |f| self.source.width(f) as f32 * kit.bay);
+            .enumerate()
+            .flat_map(|(i, (placed, (building, floors)))| {
                 let at = Frame::new(placed.at, placed.yaw);
-                Block {
-                    center: at.point([length / 2.0, 0.0, -5.0]).into(),
-                    half: Vec3::new(length / 2.0 + 0.2, 1000.0, 5.7),
-                    turn: at.turn,
-                }
+                let whole = floors.first().map(|f| {
+                    let length = self.source.width(f) as f32 * kit.bay;
+                    let center = at.point([length / 2.0, 0.0, -5.0]).into();
+                    let half = Vec3::new(length / 2.0 + 0.2, 1000.0, 5.7);
+                    (i, CAMPUS.to_owned(), format!("buildings[{i}].at"), Block { center, half, turn: at.turn })
+                });
+                let spaces = building.spaces.iter().enumerate().map(move |(k, space)| {
+                    let [w, h, d] = self.source.rooms[&space.room].extent(kit.bay);
+                    let at = at.child(space.at, space.yaw);
+                    let (center, half) = (at.point([w / 2.0, h / 2.0, -d / 2.0]).into(), Vec3::new(w, h, d) / 2.0);
+                    (i, building_file(&placed.file), format!("spaces[{k}].at"), Block { center, half, turn: at.turn })
+                });
+                whole.into_iter().chain(spaces)
             })
             .collect();
         let ground = self.source.campus.ground.iter().filter_map(|m| kit.modules.get(m));
         let ground: Vec<_> = ground.map(|m| (m.min, m.max)).collect();
-        for (i, plot) in plots.iter().enumerate() {
-            let field = format!("buildings[{i}].at");
-            for (k, other) in plots.iter().enumerate().skip(i + 1) {
+        for (n, (i, file, field, plot)) in plots.iter().enumerate() {
+            for (k, other_file, other_field, other) in &plots[n + 1..] {
                 if plot.meets(other) {
-                    problems.add(CAMPUS, format!("buildings[{k}].at"), format!("the building stands in buildings[{i}]"));
+                    let (what, whose) = if k == i { ("room", field.trim_end_matches(".at").to_owned()) } else { ("building", format!("buildings[{i}]")) };
+                    problems.add(other_file, other_field, format!("the {what} stands in {whose}"));
                 }
             }
             let corners = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)];
@@ -625,13 +742,13 @@ impl<'a> Composer<'a> {
                 ground.iter().any(|(lo, hi)| (lo[0]..=hi[0]).contains(&c.x) && (lo[2]..=hi[2]).contains(&c.z))
             });
             if !on_ground {
-                problems.add(CAMPUS, field, "a corner of the building is outside the plot");
+                problems.add(file, field, "a corner of the building is outside the plot");
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn area(&mut self, id: &str, name: &str, kind: &str, floor: &str, frame: Frame, a: [f32; 3], b: [f32; 3]) {
+    fn area(&mut self, id: &str, name: &str, kind: &str, floor: &str, frame: Frame, a: [f32; 3], b: [f32; 3], shade: Option<Box3>) {
         let [min, max] = frame.around([a, b]);
         self.site.areas.push(Area {
             id: id.to_owned(),
@@ -640,6 +757,7 @@ impl<'a> Composer<'a> {
             floor: floor.to_owned(),
             min,
             max,
+            shade,
         });
     }
 
@@ -664,31 +782,34 @@ impl<'a> Composer<'a> {
         Ok(())
     }
 
-    /// What shines, for the fixtures of a group that is there already.
-    fn light(&mut self, id: &str, group: &str, lamps: &Lamps, at: Frame, width: f32) -> Result<()> {
-        let l = &lamps.light;
-        let ([x, y, z], [w, d]) = (l.at, [width / 2.0, l.size[1] / 2.0]);
-        let id = format!("{id}/light");
-        let [min, max] = at.around([[x - w, y, z - d], [x + w, y, z + d]]);
-        let group = self.groups.get_mut(group).with_context(|| format!("{id} belongs to no lamps"))?;
-        group.lights.push(Lamp { id: id.clone(), min, max });
-        let down = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-        self.entity(
-            id,
-            json!({
-                "core.transform": {"position": at.point(l.at), "rotation": (at.turn * down).to_array().map(tidy)},
-                "render.light": {
-                    "kind": "area", "color": [1.0, 0.95, 0.86], "intensity": l.intensity,
-                    "range": l.range, "area": {"shape": "rect", "size": [width, l.size[1]]}
-                }
-            }),
-        )
+    /// What shines, for the fixtures of a group that is there already; `longer` than described by so
+    /// much, and as far as `reach`.
+    fn light(&mut self, id: &str, group: &str, lamps: &Lamps, at: Frame, longer: Option<f32>, reach: Box3) -> Result<()> {
+        for (n, l) in lamps.light.iter().enumerate() {
+            let width = l.size[0] + longer.unwrap_or(0.0);
+            let ([x, y, z], [w, d]) = (l.at, [width / 2.0, l.size[1] / 2.0]);
+            let id = if n == 0 { format!("{id}/light") } else { format!("{id}/light-{n}") };
+            let [min, max] = at.around([[x - w, y, z - d], [x + w, y, z + d]]);
+            let group = self.groups.get_mut(group).with_context(|| format!("{id} belongs to no lamps"))?;
+            group.lights.push(Lamp { id: id.clone(), min, max });
+            let (at, turn) = (at.point(l.at), at.turn * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+            self.entity(
+                id,
+                json!({
+                    "core.transform": {"position": at, "rotation": turn.to_array().map(tidy)},
+                    "render.light": {
+                        "kind": "area", "color": [1.0, 0.95, 0.86], "intensity": l.intensity, "range": l.range,
+                        "area": {"shape": "rect", "size": [width, l.size[1]]}, "clip": clip(at, turn, reach)
+                    }
+                }),
+            )?;
+        }
+        Ok(())
     }
 
     /// The plugin gives it the colour and strength of the time of day.
-    fn daylight(&mut self, id: &str, floor: &str, window: &Window, at: Frame, width: f32, (frame, rooms): (Frame, [[f32; 3]; 2])) -> Result<()> {
-        let light = format!("{id}/daylight");
-        let [min, max] = frame.around(rooms);
+    #[allow(clippy::too_many_arguments)]
+    fn daylight(&mut self, light: String, floor: &str, window: &Window, at: Frame, width: f32, [min, max]: Box3, reach: Box3) -> Result<()> {
         self.site.daylights.push(Daylight { light: light.clone(), floor: floor.to_owned(), min, max });
         self.entity(
             light,
@@ -696,18 +817,19 @@ impl<'a> Composer<'a> {
                 "core.transform": at.transform(),
                 "render.light": {
                     "kind": "area", "intensity": 1.0, "range": window.range,
-                    "area": {"shape": "rect", "size": [width, window.size[1]]}
+                    "area": {"shape": "rect", "size": [width, window.size[1]]},
+                    "clip": clip(round(at.at), at.turn, reach)
                 }
             }),
         )
     }
 
-    fn usable(&mut self, id: &str, own: &str, corridor: &str, part: &UsePart, at: Frame, from: Origin) -> Result<()> {
+    fn usable(&mut self, id: &str, own: &str, corridor: Option<&str>, part: &UsePart, at: Frame, from: Origin) -> Result<()> {
         let action = match &part.action {
             Use::Switch { group } => Use::Switch {
                 group: match group.as_str() {
                     "self" => own.to_owned(),
-                    "corridor" => corridor.to_owned(),
+                    "corridor" => corridor.with_context(|| format!("{}: there is no corridor", part.id))?.to_owned(),
                     other => anyhow::bail!("{}: unknown lamp group {other}", part.id),
                 },
             },
@@ -782,6 +904,7 @@ impl<'a> Composer<'a> {
                 "materials": {SKY: {"shader": SKY, "alpha": "blend", "textures": [SKY_PICTURE]}}
             });
         }
+        let files: BTreeMap<_, _> = self.placed.iter().map(|(_, m)| (m, json!({"path": source.kit.modules[m].path}))).collect();
         let world = json!({
             "schema_version": 2,
             "id": "school-campus",
@@ -793,7 +916,7 @@ impl<'a> Composer<'a> {
                 "input.bindings": bindings(),
                 "render.settings": {"accent": [1, 1, 1], "shadow_extent": 40, "shadow_follow_camera": true},
                 "render.environment": self.site.times[0].environment,
-                "render.mesh_library": {"meshes": {}},
+                "render.mesh_library": {"meshes": files},
                 "render.lightmaps": {"maps": maps},
                 "render.shaders": shaders,
                 SITE: self.site,

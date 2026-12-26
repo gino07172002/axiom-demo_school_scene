@@ -28,20 +28,14 @@ function GpuLog {
     # The last line may be half written.
     @($text -split "`r?`n" | Where-Object { $_ -match '^\d+, \d+, \d+, \d+$' } | ForEach-Object { , [int[]]($_ -split ', ') })
 }
-$game = Start-Process $exe "--db `"$out\perf.sqlite`" --pack `"$Pack`" play --start --port $Port" `
+$game = Start-Process $exe "--db `"$out\perf.sqlite`" --pack `"$Pack`" play --start --no-fps --port $Port" `
     -PassThru -RedirectStandardOutput "$out\play.out" -RedirectStandardError "$out\play.err"
 $null = $game.Handle
 function Send($request) {
     [IO.File]::WriteAllText("$out\request.json", ($request | ConvertTo-Json -Depth 8 -Compress))
-    # While the campus is loading the game has no time to answer. Every request here may be repeated.
     # What the client writes to its error stream must not end the script.
     $ErrorActionPreference = "Continue"
-    foreach ($try in 1..12) {
-        $answer = & $exe --connect "127.0.0.1:$Port" rpc "$out\request.json" 2>$null
-        if (-not $LASTEXITCODE) { break }
-        if ($game.HasExited) { throw 'the game ended' }
-        Start-Sleep -Milliseconds 500
-    }
+    $answer = & $exe --connect "127.0.0.1:$Port" rpc "$out\request.json" 2>$null
     if ($LASTEXITCODE) { throw "request failed: $answer" }
     $answer | ConvertFrom-Json
 }
@@ -66,7 +60,9 @@ $views = @(
     @{ name = 'corridor'; pose = @{ at = @(44, 0, -8.9); yaw = 270; pitch = 0 } },
     @{ name = 'toilet'; pose = @{ at = @(29.2, 0, -5.4); yaw = 176; pitch = -4 } },
     @{ name = 'front'; pose = @{ at = @(60, 0, 32); yaw = 315; pitch = 6 } },
-    @{ name = 'roof'; pose = @{ at = @(8, 10.86, -8.9); yaw = 90; pitch = 0 } }
+    @{ name = 'roof'; pose = @{ at = @(8, 10.86, -8.9); yaw = 90; pitch = 0 } },
+    @{ name = 'arena'; pose = @{ at = @(78.2, 0, -16.4); yaw = 32; pitch = 4 } },
+    @{ name = 'stage'; pose = @{ at = @(85, 1, -50.6); yaw = 170; pitch = -2 } }
 )
 $meter = $null
 try {
@@ -80,6 +76,13 @@ try {
         try { $probe.Connect('127.0.0.1', $Port); $ready = $true; break } catch { } finally { $probe.Dispose() }
     }
     if (-not $ready) { throw 'the game did not answer in 30 s' }
+    # Until the campus is loaded it says so instead of answering.
+    [IO.File]::WriteAllText("$out\observe.json", '{"op":"observe"}')
+    foreach ($try in 1..120) {
+        $seen = & { $ErrorActionPreference = 'Continue'; & $exe --connect "127.0.0.1:$Port" rpc "$out\observe.json" 2>$null }
+        if ("$seen" -match '"ready":\s*true') { break }
+        Start-Sleep -Milliseconds 250
+    }
     $null = Send @{ op = 'command'; command = @{ kind = 'setting'; key = 'display.vsync'; value = $false } }
     School mode @{ mode = 'walk' }
     $rows = foreach ($time in $Times) {
@@ -110,7 +113,8 @@ try {
                     busy = [int]($gpu | ForEach-Object { $_[2] } | Measure-Object -Average).Average
                     celsius = ($gpu | ForEach-Object { $_[1] } | Measure-Object -Maximum).Maximum
                     vram_mb = ($gpu | ForEach-Object { $_[3] } | Measure-Object -Maximum).Maximum
-                    valid = $sampled -and $clock.Minimum -ge 1400; present = $b.seen.display.present_mode; bakes = $b.seen.ibl.pending_bakes
+                    calls = $b.seen.draw.calls; shadow_calls = $b.seen.draw.shadow_calls; triangles = $b.seen.draw.triangles
+                    textures_mb = [math]::Round($b.seen.mesh_textures.bytes / 1MB, 1); valid = $sampled -and $clock.Minimum -ge 1400; present = $b.seen.display.present_mode; bakes = $b.seen.ibl.pending_bakes
                 }
             }
         }

@@ -165,8 +165,8 @@ def _wood_floor(name="floor.wood", rgb=(168, 122, 82)):
 
 
 def _figured_wood(name, rgb, rough, contrast, seed, n=1024, worn=0.0, rings=7):
-    """Sliced veneer along x: arches of the year rings, pores, and wear. The lines stay faint, or
-    they flicker from afar. GAP: E-01"""
+    """Sliced veneer along x: arches of the year rings, pores, and wear. The lines stay faint:
+    from where people stand, such a door has one colour."""
     yy, xx = np.mgrid[0:n, 0:n] / n
     k = np.fft.fftfreq(n)
     drift = noise(n, seed, 1, 3)
@@ -256,8 +256,7 @@ def _mottled(name, rgb, contrast, rough, strength, seed, size=512, metal=0, firs
 
 
 def _perforated():
-    """Board against echoes, 0.9 m wide: a hole every 56 mm. Finer ones would flicker, as the engine
-    has no mip levels (GAP: E-01)."""
+    """Board against echoes, 0.9 m wide: a hole every 56 mm."""
     n, step = 512, 32
     yy, xx = np.mgrid[0:n, 0:n]
     far = np.hypot(xx % step - step / 2 + 0.5, yy % step - step / 2 + 0.5)
@@ -280,9 +279,19 @@ def _concrete_paint():
     return _textured("ext.concrete", _srgb(188, 181, 165) * v[..., None], a * 0.4 - joint * 0.4, 0.86 + 0.1 * a, 0, 0.7, 1)
 
 
+def _folded():
+    """A roof of folded steel sheets, 0.6 m from one seam to the next, painted; the seams run along y."""
+    n = 512
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    seam = np.clip(1 - np.abs(xx - 0.5) * n / 14, 0, 1)
+    rib = np.clip(1 - np.abs((xx * 4) % 1 - 0.5) * n / 4 / 8, 0, 1) * (np.abs(xx - 0.5) > 0.1)
+    a = noise(n, 257, 4, 5)
+    v = 1 + 0.1 * (a - 0.5) - 0.12 * np.clip(np.abs(xx - 0.5) * n / 20 - 0.7, 0, 1) * (np.abs(xx - 0.5) * n < 34)
+    return _textured("roof.steel", _srgb(104, 124, 120) * v[..., None], seam * 5 + rib, 0.5 + 0.15 * a, 0.1, 1.2, 1)
+
+
 def _ceiling_board():
-    """Rock-wool ceiling board, 45 x 90 cm: worm marks are shallow, so they stay calm without
-    mipmaps (docs/ENGINE-GAPS.md E-01)."""
+    """Rock-wool ceiling board, 45 x 90 cm: with shallow worm marks."""
     n = 512
     yy, xx = np.mgrid[0:n, 0:n] / n
     worm = np.clip(noise(n, 41, 24, 2) - 0.68, 0, 1) * 2.2
@@ -308,8 +317,8 @@ def _sand():
 
 
 def _tiles(name, rgb, across, grout, vary, rough, n=512):
-    """Glazed tiles, `across` of them in a picture. The joints stay pale: dark ones flicker from
-    afar. GAP: E-01"""
+    """Glazed tiles, `across` of them in a picture. The joints stay pale, as in a room that is
+    cleaned every day."""
     yy, xx = np.mgrid[0:n, 0:n] / n
     u, v = (xx * across) % 1, (yy * across) % 1
     edge = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v)) * n / across
@@ -340,12 +349,12 @@ def _stain():
     return _faded("stain", (0.20, 0.19, 0.17), alpha)
 
 
-def _faded(name, color, alpha):
-    """One colour that covers what is behind it more or less, by a picture."""
-    m = _plain(name, color, 1.0)
+def _faded(name, color, alpha, rough=1.0, rgb=None):
+    """One colour, or those of a picture, that cover what is behind them more or less."""
+    m = _plain(name, color, rough)
     image = bpy.data.images.new(name + ".c", alpha.shape[1], alpha.shape[0], alpha=True)
     px = np.empty((*alpha.shape, 4), np.float32)
-    px[..., :3], px[..., 3] = color, alpha
+    px[..., :3], px[..., 3] = color if rgb is None else rgb, alpha
     image.pixels.foreach_set(px.ravel())
     image.pack()
     node = m.node_tree.nodes.new("ShaderNodeTexImage")
@@ -355,6 +364,69 @@ def _faded(name, color, alpha):
     m.node_tree.links.new(node.outputs[1], b.inputs["Alpha"])
     m.surface_render_method = "BLENDED"
     return m
+
+
+COURT = (15.2, 28.2)  # metres that the picture of the lines covers
+
+
+def _court():
+    """The lines on the floor of a gymnasium, seen from above, north up: basketball, volleyball across
+    it, and badminton twice. A picture, because from the other end of the hall a line is thinner than
+    a pixel: its smaller copies fade, where surfaces would break up."""
+    wide, high = 2048, 4096
+    sx, sy = COURT[0] / wide, COURT[1] / high
+    ys, xs = (np.arange(high) + 0.5) * sy - COURT[1] / 2, (np.arange(wide) + 0.5) * sx - COURT[0] / 2
+    # What is transparent has the colour of the floor: the smaller copies mix it in.
+    rgb, alpha = np.empty((high, wide, 3), np.float32), np.zeros((high, wide), np.float32)
+    rgb[:] = _srgb(188, 160, 118)
+
+    def paint(color, x0, y0, x1, y1, away):
+        """`away`: how far from the line's edge, positive outside, on the points of a part."""
+        cols = slice(*np.searchsorted(xs, (x0 - 0.05, x1 + 0.05)))
+        rows = slice(*np.searchsorted(ys, (y0 - 0.05, y1 + 0.05)))
+        cover = np.clip(0.5 - away(xs[None, cols], ys[rows, None]) / sx, 0, 1)
+        rgb[rows, cols] += (np.array(color, np.float32) - rgb[rows, cols]) * (cover > 0)[..., None]
+        alpha[rows, cols] = np.maximum(alpha[rows, cols], cover * 0.95)
+
+    def line(color, x0, y0, x1, y1, thick=0.05):
+        (x0, x1), (y0, y1), h = sorted((x0, x1)), sorted((y0, y1)), thick / 2
+        paint(color, x0 - h, y0 - h, x1 + h, y1 + h, lambda x, y: np.maximum(np.abs(x - (x0 + x1) / 2) - (x1 - x0) / 2, np.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2) - h)
+
+    def arc(color, cx, cy, r, low, up, thick=0.05):
+        """The part of a circle between two heights."""
+        paint(color, cx - r - 0.1, low, cx + r + 0.1, up, lambda x, y: np.where((y >= low) & (y <= up), np.abs(np.hypot(x - cx, y - cy) - r) - thick / 2, 1.0))
+
+    green, white, black = (0.03, 0.24, 0.15), (0.92, 0.92, 0.9), (0.02, 0.02, 0.02)
+    # badminton, 13.4 x 6.1 m
+    for y in (-7.5, 7.5):
+        for dy in (-3.05, -2.59, 2.59, 3.05):
+            line(green, -6.7, y + dy, 6.7, y + dy, 0.04)
+        for x in (-6.7, -5.94, -1.98, 1.98, 5.94, 6.7):
+            line(green, x, y - 3.05, x, y + 3.05, 0.04)
+        for x in (-1, 1):
+            line(green, x * 6.7, y, x * 1.98, y, 0.04)
+    # volleyball, 9 x 18 m
+    for x in (-4.5, 4.5):
+        line(white, x, -9, x, 9)
+    for y in (-9, -3, 3, 9):
+        line(white, -4.5, y, 4.5, y)
+    # basketball, 15 x 28 m
+    for x in (-7.5, 7.5):
+        line(black, x, -14, x, 14)
+    for y in (-14, 0, 14):
+        line(black, -7.5, y, 7.5, y)
+    arc(black, 0, 0, 1.8, -2, 2)
+    for way in (-1, 1):
+        end, free, ring = -way * 14, -way * 8.2, -way * 12.425
+        for x in (-2.45, 2.45):
+            line(black, x, end, x, free)
+        line(black, -2.45, free, 2.45, free)
+        arc(black, 0, free, 1.8, *sorted((free, free + way * 2)))
+        corner = ring + way * math.sqrt(6.75**2 - 6.6**2)
+        for x in (-6.6, 6.6):
+            line(black, x, end, x, corner)
+        arc(black, 0, ring, 6.75, *sorted((corner, ring + way * 7)))
+    return _faded("court.lines", (0.6, 0.5, 0.35), alpha, 0.45, rgb)
 
 
 def _twigs(name, rgb, n=256, leaves=95, seed=229):
@@ -378,11 +450,11 @@ def _twigs(name, rgb, n=256, leaves=95, seed=229):
     return m
 
 
-def _wire(name, n, alpha):
-    """Chain link, one mesh of it; soft lines, because there are no mip levels. GAP: E-01"""
+def _wire(name, n, alpha, rgb=(0.55, 0.60, 0.57)):
+    """Chain link, one mesh of it, with soft lines."""
     yy, xx = np.mgrid[0:n, 0:n] / n
     line = np.minimum(np.abs((xx + yy) % 1 - 0.5), np.abs((xx - yy) % 1 - 0.5))
-    m = _faded(name, (0.55, 0.60, 0.57), np.clip(1.6 - line * n / 1.1, 0, 1) * alpha)
+    m = _faded(name, rgb, np.clip(1.6 - line * n / 1.1, 0, 1) * alpha)
     m.use_backface_culling = False
     return m
 
@@ -393,8 +465,7 @@ def load(path):
     px = np.empty(w * h * 4, np.float32)
     image.pixels.foreach_get(px)
     bpy.data.images.remove(image)
-    # Half the size: finer print only flickers, for want of mip levels. GAP: E-01
-    return px.reshape(h // 2, 2, w // 2, 2, 4).mean((1, 3))[..., :3]
+    return px.reshape(h, w, 4)[..., :3]
 
 
 def picture(name, rgb, rough):
@@ -416,6 +487,18 @@ def build():
     # Where no desks cover it: the darker one would colour the whole ceiling.
     add("floor.pale", lambda: _wood_floor("floor.pale", (190, 170, 142)), 0.5)
     add("floor.vinyl", lambda: _vinyl(), 0.5)
+    # The gymnasium
+    add("floor.court", lambda: _wood_floor("floor.court", (206, 176, 132)), 0.5)
+    add("panel.wood", lambda: _figured_wood("panel.wood", (206, 174, 130), 0.5, 0.12, 245, 512, rings=4), 0.8)
+    add("roof.steel", _folded, 1 / 0.6)
+    add("board.wool", lambda: _mottled("board.wool", (176, 168, 148), 0.16, 0.95, 1.4, 259, 256, first=90), 1 / 0.91)
+    add("curtain.gym", lambda: _mottled("curtain.gym", (74, 98, 84), 0.08, 0.9, 0.4, 247, 128, first=24), 1.0, both=True)
+    add("court.lines", _court)
+    add("net", lambda: _wire("net", 32, 0.95, (0.93, 0.93, 0.9)), 1.0)
+    add("ball.orange", lambda: _mottled("ball.orange", (186, 96, 48), 0.08, 0.62, 0.6, 249, 128, first=48), 4.0)
+    add("ball.volley", lambda: _mottled("ball.volley", (228, 214, 150), 0.08, 0.5, 0.2, 251, 64, first=6), 2.0)
+    add("mat.green", lambda: _mottled("mat.green", (72, 112, 96), 0.08, 0.6, 0.4, 253, 128, first=24), 1.5)
+    add("canvas", lambda: _mottled("canvas", (222, 214, 192), 0.07, 0.92, 0.8, 255, 256, first=60), 1.5)
     add("ceiling.board", lambda: _ceiling_board(), 1 / 0.9)
     add("plaster", lambda: _mottled("plaster", (234, 231, 222), 0.03, 0.82, 0.25, 71), 0.6)
     add("wainscot", lambda: _mottled("wainscot", (176, 190, 176), 0.03, 0.55, 0.2, 73), 0.6)
@@ -481,6 +564,7 @@ def build():
     add("panel.cloth", lambda: _mottled("panel.cloth", (150, 138, 122), 0.1, 0.95, 0.8, 239, 256, first=60), 1.5)
     add("bone", lambda: _mottled("bone", (222, 210, 182), 0.06, 0.6, 0.2, 243, 64, first=6))
     add("lacquer", lambda: _mottled("lacquer", (20, 20, 22), 0.02, 0.09, 0.02, 233, 64, first=4))
+    add("curtain.grey", lambda: _mottled("curtain.grey", (112, 116, 122), 0.08, 0.95, 0.4, 261, 128, first=24), 1.0, both=True)
     add("curtain.black", lambda: _mottled("curtain.black", (46, 46, 52), 0.08, 0.95, 0.4, 235, 128, first=24), 1.0, both=True)
     add("curtain.wine", lambda: _mottled("curtain.wine", (112, 44, 52), 0.08, 0.9, 0.4, 237, 128, first=24), 1.0, both=True)
     add("cloth.white", lambda: _mottled("cloth.white", (232, 233, 230), 0.03, 0.9, 0.5, 195, 128, first=16), 1.5)
@@ -501,8 +585,6 @@ def build():
     add("rock", lambda: _mottled("rock", (132, 130, 124), 0.35, 0.85, 1.6, 227, 256, first=8), 0.6)
     add("stain", lambda: _stain())
     add("wire", lambda: _wire("wire", 32, 0.9), 1 / 0.07)
-    # Twice as wide and fainter: from afar it still looks like a fence, and does not flicker.
-    add("wire.far", lambda: _wire("wire.far", 16, 0.4), 1 / 0.07 / 2)
     add("tank", lambda: _mottled("tank", (214, 210, 194), 0.06, 0.55, 0.3, 159, 256), 0.5)
     add("roof.coat", lambda: _mottled("roof.coat", (128, 141, 134), 0.14, 0.8, 0.7, 161), 0.4)
     add("cardboard", lambda: _mottled("cardboard", (186, 150, 108), 0.07, 0.85, 0.4, 163, 256, first=24), 1.0)

@@ -1,0 +1,29 @@
+{
+  "name": "女子更衣室",
+  "size": [6, 2.8, 7],
+  "parts": [
+    { "mesh": "women.shell" },
+    { "mesh": "women.fit" }
+  ],
+  "lamps": {
+    "fixture": "changing.lamps",
+    "light": { "at": [3, 2.7, -3.7], "size": [3.4, 4], "intensity": 3.3, "range": 7 }
+  },
+  "daylight": { "at": [0.16, 2.25, -3.5], "yaw": -90, "size": [5.2, 0.7], "range": 7.5 },
+  "arrive": { "at": [4.4, 0, -5.4], "yaw": 205 },
+  "shots": [
+    { "from": { "eye": [5.4, 1.7, -6.6], "target": [1.6, 0.9, -1.6] }, "to": { "eye": [4.4, 1.6, -6], "target": [1, 0.9, -1.8] }, "seconds": 8, "fov": 68 }
+  ],
+  "use": [
+    {
+      "id": "door", "name": "更衣室的門", "mesh": "door.steel", "at": [6, 0, -0.9], "yaw": 90,
+      "center": [0.45, 1.05, 0], "half": [0.45, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": -95, "seconds": 1.0 }, "sound": "door.swing"
+    },
+    {
+      "id": "switch", "name": "電燈", "mesh": "switch.plate", "at": [5.91, 1.1, -2.2], "yaw": -90,
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

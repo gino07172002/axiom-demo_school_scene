@@ -7,28 +7,25 @@ from shapes import Module
 RAIL, HEAD = 0.6, 2.35  # top of the parapet, top of the fence
 
 
-def fence(name, long, far):
-    """Runs along x on the parapet. `far`: coarser wires, because the fine ones flicker from afar."""
+def fence(name, long):
+    """Runs along x on the parapet."""
     m = Module(name)
     n = max(1, round(long / 1.5))
     # The next bay of a long fence begins with the post at the end of this one.
     for i in range(n if name.startswith("roof.fence") and long == BAY else n + 1):
         x = min(max(long * i / n, 0.025), long - 0.025)
-        if not far:
-            m.box(x - 0.05, -0.05, RAIL, x + 0.05, 0.05, RAIL + 0.012, "steel", "bottom")
-        m.tube((x, 0, RAIL), (x, 0, HEAD), 0.024, "steel.white", sides=3 if far else 4)
-    for z in (HEAD, 1.5, RAIL + 0.08) if not far else (HEAD, RAIL + 0.08):
-        m.tube((0, 0, z), (long, 0, z), 0.02, "steel.white", sides=3 if far else 4)
+        m.box(x - 0.05, -0.05, RAIL, x + 0.05, 0.05, RAIL + 0.012, "steel", "bottom")
+        m.tube((x, 0, RAIL), (x, 0, HEAD), 0.024, "steel.white", sides=4)
+    for z in (HEAD, 1.5, RAIL + 0.08):
+        m.tube((0, 0, z), (long, 0, z), 0.02, "steel.white", sides=4)
     z0, z1 = RAIL + 0.08, HEAD
-    m._face("wire.far" if far else "wire", [(0, 0, z0), (long, 0, z0), (long, 0, z1), (0, 0, z1)], [(0, z0), (long, z0), (long, z1), (0, z1)])
-    if not far:
-        m.solid(0, -0.03, 0.5, long, 0.03, HEAD + 0.6)
+    m._face("wire", [(0, 0, z0), (long, 0, z0), (long, 0, z1), (0, 0, z1)], [(0, z0), (long, z0), (long, z1), (0, z1)])
+    m.solid(0, -0.03, 0.5, long, 0.03, HEAD + 0.6)
     return m
 
 
 for _name, _long in (("roof.fence", BAY), ("roof.fence.side", 2.5), ("roof.fence.end", BACK + 2 * WALL)):
-    module(_name)(lambda n=_name, w=_long: fence(n, w, False))
-    module(_name + ".far")(lambda n=_name + ".far", w=_long: fence(n, w, True))
+    module(_name)(lambda n=_name, w=_long: fence(n, w))
 
 
 @module("roof.tank")

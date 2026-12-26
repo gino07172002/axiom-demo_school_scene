@@ -35,10 +35,35 @@ pub struct Placed {
 #[serde(deny_unknown_fields)]
 pub struct Building {
     pub id: String,
-    /// Files in site/floors, from the ground up.
+    /// Files in site/floors, from the ground up. A building has these or `spaces`.
+    #[serde(default)]
     pub floors: Vec<String>,
     /// The stairs go on to the roof. Absent: nobody gets there.
     pub roof: Option<Roof>,
+    /// Rooms that stand where they like. They count as one storey, which has the id of the building.
+    #[serde(default)]
+    pub spaces: Vec<Space>,
+    /// What is around `spaces`: outer walls and roofs.
+    #[serde(default)]
+    pub parts: Vec<Part>,
+}
+
+/// A room in a building without storeys and corridors.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Space {
+    pub id: String,
+    /// A file in kit/rooms.
+    pub room: String,
+    /// Its south-west corner in the building.
+    pub at: [f32; 3],
+    #[serde(default)]
+    pub yaw: f32,
+    /// The space whose lamps shine in here, too, through a door or an open side; what "corridor" is
+    /// in the description of the room.
+    pub beside: Option<String>,
+    /// Instead of the name of the kind of room.
+    pub name: Option<String>,
 }
 
 /// The roof as a storey.
@@ -77,15 +102,23 @@ pub struct Bay {
 #[serde(deny_unknown_fields)]
 pub struct Room {
     pub name: String,
-    /// Its width in bays.
+    /// Its width in bays, or else its `size`.
+    #[serde(default)]
     pub bays: usize,
-    pub facade: String,
-    /// It is part of the corridor: no wall between them.
+    /// Width, height and depth of a room that is no row of bays. It can only be one of `spaces`.
+    pub size: Option<[f32; 3]>,
+    /// The outer wall of each bay.
+    pub facade: Option<String>,
+    /// It is part of the corridor, or of the space beside it: no wall between them.
     #[serde(default)]
     pub open: bool,
+    /// It has no walls: the sky lights it as it does the yard.
+    #[serde(default)]
+    pub outside: bool,
     pub parts: Vec<Part>,
     pub lamps: Option<Lamps>,
-    pub daylight: Option<Window>,
+    #[serde(default)]
+    pub daylight: Many<Window>,
     /// Where the name plate hangs.
     pub sign: Option<[f32; 3]>,
     /// Its text; {id} stands for the id of the bay.
@@ -113,7 +146,35 @@ impl Part {
     }
 }
 
+/// One of something, or a list.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum Many<T> {
+    One(T),
+    List(Vec<T>),
+}
+
+impl<T> Default for Many<T> {
+    fn default() -> Self {
+        Self::List(vec![])
+    }
+}
+
+impl<T> std::ops::Deref for Many<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        match self {
+            Self::One(one) => std::slice::from_ref(one),
+            Self::List(list) => list,
+        }
+    }
+}
+
 impl Room {
+    /// Width, height and depth between its outer walls and to the next storey's floor.
+    pub fn extent(&self, bay: f32) -> [f32; 3] {
+        self.size.unwrap_or([self.bays as f32 * bay, 3.4, 7.5])
+    }
     pub fn plate_of(&self, id: &str) -> Option<String> {
         self.plate.as_ref().map(|p| p.replace("{id}", id))
     }
@@ -199,15 +260,18 @@ pub struct Lamps {
     pub group: Option<String>,
     /// In a corridor its size is that of the lamps in a bay; one light reaches from the first bay's
     /// to the last bay's.
-    pub light: Light,
+    pub light: Many<Light>,
 }
 
 /// The windows of a room as one source of light, which shines north; in a corridor south, and its
-/// `size` is that of a bay. Rooms next to each other with the same windows share one.
+/// `size` is that of a bay. Rooms of bays next to each other with the same windows share one.
 #[derive(Deserialize, Clone, Copy)]
 #[serde(deny_unknown_fields)]
 pub struct Window {
     pub at: [f32; 3],
+    /// 90 shines west. Only for a room with a `size`.
+    #[serde(default)]
+    pub yaw: f32,
     pub size: [f32; 2],
     /// How far the light reaches.
     pub range: f32,
@@ -388,7 +452,8 @@ impl Source {
 
     pub fn room_ids(&self) -> impl Iterator<Item = String> + '_ {
         let floors = self.buildings.iter().flat_map(|(_, floors)| floors);
-        floors.flat_map(|f| f.bays.iter().map(move |b| format!("{}/{}", f.id, b.id)))
+        let bays = floors.flat_map(|f| f.bays.iter().map(move |b| format!("{}/{}", f.id, b.id)));
+        bays.chain(self.buildings.iter().flat_map(|(b, _)| b.spaces.iter().map(move |s| format!("{}/{}", b.id, s.id))))
     }
 
     /// A room that has no description becomes a problem; a file that cannot be read ends it.
@@ -396,20 +461,27 @@ impl Source {
         let campus: Campus = read(&root.join(CAMPUS))?;
         let mut buildings = vec![];
         let mut rooms = BTreeMap::new();
+        let mut room = |name: &String, file: String, field: String, problems: &mut Problems| -> Result<()> {
+            let of = room_file(name);
+            if !root.join(&of).is_file() {
+                problems.add(file, field, format!("there is no {of}"));
+            } else if !rooms.contains_key(name) {
+                rooms.insert(name.clone(), read(&root.join(of))?);
+            }
+            Ok(())
+        };
         for placed in &campus.buildings {
             let building: Building = read(&root.join(building_file(&placed.file)))?;
             let mut floors = vec![];
             for name in &building.floors {
                 let floor: Floor = read(&root.join(floor_file(name)))?;
                 for (i, bay) in floor.bays.iter().enumerate() {
-                    let file = room_file(&bay.room);
-                    if !root.join(&file).is_file() {
-                        problems.add(floor_file(name), format!("bays[{i}].room"), format!("there is no {file}"));
-                    } else if !rooms.contains_key(&bay.room) {
-                        rooms.insert(bay.room.clone(), read(&root.join(file))?);
-                    }
+                    room(&bay.room, floor_file(name), format!("bays[{i}].room"), problems)?;
                 }
                 floors.push(floor);
+            }
+            for (i, space) in building.spaces.iter().enumerate() {
+                room(&space.room, building_file(&placed.file), format!("spaces[{i}].room"), problems)?;
             }
             buildings.push((building, floors));
         }

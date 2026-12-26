@@ -1,9 +1,14 @@
-"""Bakes the light of the lamps: `blender -b --factory-startup -P light.py -- OUT_DIR [ROOT]`.
+"""Bakes the light of the lamps: `blender -b --factory-startup -P light.py -- OUT_DIR [ROOT [KIND...]]`.
+With kinds of rooms only those are worked out and kept for the next run without: several can work
+side by side.
 
-Lamps of the engine shine through walls (docs/ENGINE-GAPS.md E-02) and only a few can. So at night
+Only a few lamps of the engine can shine, and nothing in a room casts a shadow in their light
+(docs/ENGINE-GAPS.md E-02, E-03). So at night
 all rooms have their light from pictures. For each kind of room (kit/rooms) and each thing in it
 there is the light of the night sky, of the corridor's lamps and of its own, each worked out by
-itself; the pictures of the four states of the lamps are sums of them.
+itself; the pictures of the four states of the lamps are sums of them. A room with a size stands
+where the first building that has it says (site/buildings), and what is beside it there is its
+corridor.
 
 Writes OUT_DIR/light/rooms-*.hdr and OUT_DIR/light.json. What each picture depends on is kept beside
 it in OUT_DIR/light/parts, and only what changed is worked out again."""
@@ -12,6 +17,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 import time
 
@@ -25,7 +31,9 @@ import layout  # noqa: E402
 ATLAS = 2048
 SAMPLES = 32
 # Change this when the way it is worked out changes.
-RECIPE = 11
+RECIPE = 13
+# Materials with holes that have a colour. They keep no light off, but are seen in it.
+FILMS = ("court.lines", "net", "wire")
 # The walls where a building ends; every storey has them.
 ENDS = ("end.west", "end.east")
 # By picture: its name and size, so names must tell pictures apart.
@@ -35,6 +43,11 @@ AVERAGES = {}
 def read(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def several(one):
+    """One of something or a list, as a list."""
+    return one if isinstance(one, list) else [one]
 
 
 def holds(on, level, levels):
@@ -55,6 +68,10 @@ class Scene:
     def __init__(self, out):
         self.out = out
         self.meshes, self.objects, self.lamps = {}, [], {"corridor": [], "own": []}
+        # By module, its faces with something of FILMS.
+        self.films = {}
+        # Where what is put up next belongs: a place and a turn, as in the descriptions.
+        self.frame = ((0.0, 0.0, 0.0), 0.0)
         bpy.ops.wm.read_factory_settings(use_empty=True)
         s = bpy.context.scene
         s.render.engine = "CYCLES"
@@ -79,19 +96,26 @@ class Scene:
             assert len(found) == 1, (name, len(found))
             o = found[0]
             o.data.transform(o.matrix_world)
-            # Panes and the shade below things would keep light off.
             thin = {i for i, m in enumerate(o.data.materials) if m.surface_render_method == "BLENDED"}
-            b = bmesh.new()
-            b.from_mesh(o.data)
-            bmesh.ops.delete(b, geom=[f for f in b.faces if f.material_index in thin], context="FACES")
-            b.to_mesh(o.data)
-            b.free()
+            films = {i for i in thin if re.sub(r"\.\d{3}$", "", o.data.materials[i].name) in FILMS}
+            if films:
+                self.films[name] = o.data.copy()
+                self.keep(self.films[name], films)
+            # Panes and the shade below things would keep light off.
+            self.keep(o.data, set(range(len(o.data.materials))) - thin)
             for m in {m.name: m for m in o.data.materials}.values():
                 self.plain(m)
             self.meshes[name] = o.data
             for other in list(bpy.context.selected_objects):
                 bpy.data.objects.remove(other)
         return self.meshes[name]
+
+    def keep(self, me, materials):
+        b = bmesh.new()
+        b.from_mesh(me)
+        bmesh.ops.delete(b, geom=[f for f in b.faces if f.material_index not in materials], context="FACES")
+        b.to_mesh(me)
+        b.free()
 
     def plain(self, m):
         """Only what light needs to know: the average colour. Loading the pictures takes most of the time."""
@@ -131,11 +155,21 @@ class Scene:
         """`at` and `yaw` are those of the descriptions, in the engine's space."""
         o = bpy.data.objects.new(name, self.module(name))
         o["module"] = name
-        o.location = (x + at[0], -at[2], z + at[1])
-        o.rotation_euler = (0, 0, math.radians(yaw))
+        o.location = self.point(x + at[0], z + at[1], at[2])
+        o.rotation_euler = (0, 0, math.radians(yaw + self.frame[1]))
         bpy.context.collection.objects.link(o)
         self.objects.append(o)
         return o
+
+    def point(self, x, y, z):
+        """From the space of the descriptions, inside `frame`, to Blender's."""
+        at, turn = self.frame[0], math.radians(self.frame[1])
+        c, s = math.cos(turn), math.sin(turn)
+        return (at[0] + x * c + z * s, -(at[2] - x * s + z * c), at[1] + y)
+
+    def lamps_of(self, layer, lamps, x=0.0, z=0.0):
+        for light in several(lamps["light"]):
+            self.lamp(layer, light, x, z)
 
     def lamp(self, layer, light, x, z=0.0, width=None):
         w, h = width or light["size"][0], light["size"][1]
@@ -148,7 +182,8 @@ class Scene:
         data.color = (1.0, 0.95, 0.86)
         data.energy = radiance * math.pi * w * h
         o = bpy.data.objects.new("lamp", data)
-        o.location = (x + light["at"][0], -light["at"][2], z + light["at"][1])
+        o.location = self.point(x + light["at"][0], z + light["at"][1], light["at"][2])
+        o.rotation_euler = (0, 0, math.radians(self.frame[1]))
         bpy.context.collection.objects.link(o)
         self.lamps[layer].append(o)
 
@@ -175,14 +210,29 @@ class Scene:
         self.strength = self.light.default_value
 
     def bake(self, objects):
-        """For everything in `objects`, by the same keys, one picture for each source of light: what a
-        white surface would send back. All in one go, for the baker needs seconds to begin."""
+        """For everything in `objects`, by the same keys, one picture for each source of light."""
+        kept = self.bake_faces(objects, False)
+        films = {key: o for key, o in objects.items() if o["module"] in self.films}
+        for key, more in (self.bake_faces(films, True) if films else {}).items():
+            for name, a in more.items():
+                if name in ("near", "joints"):
+                    kept[key][name] = np.concatenate((kept[key][name], a))
+                elif name != "tiles":
+                    # Each face has a place of its own in the picture.
+                    kept[key][name] = kept[key][name] + a
+        return kept
+
+    def bake_faces(self, objects, films):
+        """What a white surface would send back in place of the faces that are `films` or of the others.
+        All objects in one go, for the baker needs seconds to begin."""
+        # Blender only now looks where things were put.
+        bpy.context.view_layer.update()
         # Copies, so that others of their kind keep the light off without being baked on.
         copies, areas, wide = [], [], 0
         for key, o in objects.items():
             name = o["module"]
             side, tiles = KIT[name]["lit"], np.load(os.path.join(self.out, "light", "parts", name + ".npy"))
-            me = o.data.copy()
+            me = (self.films[name] if films else o.data).copy()
             uv = np.empty(len(me.loops) * 2)
             me.uv_layers[1].data.foreach_get("uv", uv)
             uv, ids = uv.reshape(-1, 2), layout.owners(tiles, side)
@@ -215,7 +265,7 @@ class Scene:
             m.node_tree.nodes.active = node
             nodes.append((m.node_tree, node))
         for o in objects.values():
-            o.hide_render = True
+            o.hide_render = not films
         kept = {key: {} for key in objects}
         for source in ("sky", "corridor", "own"):
             if source != "sky" and not self.lamps[source]:
@@ -258,8 +308,8 @@ def fill_row(s, first, last, bays, corridors, z=0.0, empty=()):
 
 
 def corridor_lamp(s, corridors, first, last, z=0.0):
-    light = corridors["lamps"]["light"]
-    s.lamp("corridor", light, (first + last - 1) / 2 * BAY, z, (last - first - 1) * BAY + light["size"][0])
+    for light in several(corridors["lamps"]["light"]):
+        s.lamp("corridor", light, (first + last - 1) / 2 * BAY, z, (last - first - 1) * BAY + light["size"][0])
 
 
 def a_sign():
@@ -284,7 +334,7 @@ def room(s, kind, corridors):
         for i in range(bays):
             here[f"facade/{i}"] = s.put(kind["facade"], i * BAY, z)
         if lamps:
-            s.lamp("corridor" if lamps.get("group") else "own", lamps["light"], 0.0, z)
+            s.lamps_of("corridor" if lamps.get("group") else "own", lamps, 0.0, z)
             here["lamps"] = s.put(lamps["fixture"], 0.0, z)
         for n, part in enumerate(kind["parts"]):
             if len(levels) > 1 and not holds(part.get("on", "all"), level, len(levels)):
@@ -316,6 +366,43 @@ def room(s, kind, corridors):
     return targets
 
 
+def stand(s, space):
+    s.frame = (space["at"], space.get("yaw", 0.0))
+
+
+def space_of(s, kind, space, building, kinds):
+    """The same for a room that stands in `building` as `space`, among the other rooms there."""
+    for part in building.get("parts", []):
+        s.put(part["mesh"], 0.0, 0.0, part.get("at", (0, 0, 0)), part.get("yaw", 0.0))
+    for other in building["spaces"]:
+        if other["id"] == space["id"]:
+            continue
+        there = kinds[other["room"]]
+        stand(s, other)
+        whole = other["id"] == space.get("beside")
+        for part in there["parts"]:
+            if whole or part["mesh"].endswith(".shell"):
+                s.put(part["mesh"], 0.0, 0.0, part.get("at", (0, 0, 0)), part.get("yaw", 0.0))
+        furnish(s, there.get("use", []))
+        if whole:
+            s.lamps_of("corridor", there["lamps"])
+            s.put(there["lamps"]["fixture"], 0.0)
+    stand(s, space)
+    targets, lamps = {}, kind.get("lamps")
+    if lamps:
+        s.lamps_of("corridor" if lamps.get("group") else "own", lamps)
+        targets["lamps"] = s.put(lamps["fixture"], 0.0)
+    for n, part in enumerate(kind["parts"]):
+        where = (0.0, 0.0, part.get("at", (0, 0, 0)), part.get("yaw", 0.0))
+        targets[f"parts/{n}"] = s.put(part["mesh"].replace("{level}", "1"), *where)
+        if part.get("far"):
+            targets[f"parts/{n}/far"] = (s.put(part["far"], *where), targets[f"parts/{n}"])
+    targets.update(furnish(s, kind.get("use", [])))
+    if kind.get("sign"):
+        targets["sign"] = s.put(a_sign(), 0.0, 0.0, kind["sign"])
+    return targets
+
+
 def described(kind, corridors):
     """By place, the model that the description names there; for the corridor `kind` is None."""
     if not kind:
@@ -324,7 +411,7 @@ def described(kind, corridors):
             found.update({sort: part["mesh"], f"{sort}/lamps": corridors["lamps"]["fixture"]})
             found.update({f"{sort}/{use['id']}": use["mesh"] for use in part.get("use", [])})
         return {**found, **{end: end for end in ENDS}}
-    found = {f"facade/{i}": kind["facade"] for i in range(kind["bays"])}
+    found = {f"facade/{i}": kind["facade"] for i in range(kind.get("bays", 0))}
     for n, part in enumerate(kind["parts"]):
         found.update({f"parts/{n}": part["mesh"], f"parts/{n}/far": part.get("far")})
     if kind.get("lamps"):
@@ -384,19 +471,23 @@ def write_hdr(path, a):
 
 
 def pack(blocks):
-    """Puts (key, picture) into as few squares of ATLAS as it takes, row by row; where each is."""
-    sheets, places = [], {}
-    x = y = high = 0
-    for key, a in sorted(blocks, key=lambda p: (-p[1].shape[0], p[0])):
+    """Puts (key, picture) into as few squares of ATLAS as it takes, the tallest first, each as high up
+    as it goes; where each is."""
+    sheets, full, places = [], [], {}
+    for key, a in sorted(blocks, key=lambda p: (-p[1].shape[0], -p[1].shape[1], p[0])):
         rows, columns = a.shape[:2]
-        if x + columns > ATLAS:
-            x, y, high = 0, y + high, 0
-        if not sheets or y + rows > ATLAS:
-            sheets.append(np.zeros((ATLAS, ATLAS, 3), np.float32))
-            x = y = high = 0
-        sheets[-1][y : y + rows, x : x + columns] = a
-        places[key] = (len(sheets) - 1, x, y)
-        x, high = x + columns, max(high, rows)
+        for n in range(len(sheets) + 1):
+            if n == len(sheets):
+                sheets.append(np.zeros((ATLAS, ATLAS, 3), np.float32))
+                full.append(np.zeros(ATLAS, np.int64))  # how far down each column is taken
+            steps = np.flatnonzero(np.diff(full[n])) + 1
+            starts = {0, ATLAS - columns, *steps.tolist(), *(steps - columns).tolist()}
+            y, x = min((int(full[n][x : x + columns].max()), x) for x in starts if 0 <= x <= ATLAS - columns)
+            if y + rows <= ATLAS:
+                break
+        sheets[n][y : y + rows, x : x + columns] = a
+        full[n][x : x + columns] = y + rows
+        places[key] = (n, x, y)
     return sheets, places
 
 
@@ -415,20 +506,40 @@ def main():
     parts = os.path.join(out, "light", "parts")
     os.makedirs(parts, exist_ok=True)
     kinds = {os.path.splitext(os.path.basename(p))[0]: read(p) for p in sorted(glob.glob(os.path.join(root, "kit", "rooms", "*.json")))}
+    campus = read(os.path.join(root, "site", "campus.json"))
+    buildings = [read(os.path.join(root, "site", "buildings", b["file"] + ".json")) for b in campus["buildings"]]
+    # Where each room with a size stands.
+    spaces = {}
+    for building in buildings:
+        for space in building.get("spaces", []):
+            if "size" in kinds.get(space["room"], {}):
+                spaces.setdefault(space["room"], (space, building))
+    # One that stands nowhere has no light.
+    kinds = {name: kind for name, kind in kinds.items() if "size" not in kind or name in spaces}
     names = [*kinds, "corridor"]
     found = {}
-    for name in names:
+    for name in [n for n in names if len(args) < 3 or n in args[2:]]:
         kind = kinds.get(name)
         if kind:
             uses = {p["mesh"] for p in kind["parts"] + kind.get("use", [])} | {p["far"] for p in kind["parts"] if p.get("far")}
             roof = kind.get("roof", {})
             uses |= {roof["mesh"], *(use["mesh"] for use in roof.get("use", []))} if roof else set()
-            uses = {u.replace("{level}", str(n)) for u in uses for n in range(1, 5)} | {kind["facade"]} | {kind[k]["fixture"] for k in ("lamps",) if k in kind}
+            uses = {u.replace("{level}", str(n)) for u in uses for n in range(1, 5)} | {kind[k]["fixture"] for k in ("lamps",) if k in kind}
+            uses |= {kind["facade"]} if "facade" in kind else set()
             uses |= {a_sign()} if kind.get("sign") else set()
             # Not all numbers exist; room() only puts up those that do.
             uses &= set(KIT)
             places = [[p[k] for k in ("mesh", "far", "at", "yaw", "on", "small") if k in p] for p in kind["parts"] + kind.get("use", []) + roof.get("use", [])]
-            key = digest(out, uses | beside, places, kind["bays"], kind.get("stairs"), kind.get("sign"), kind.get("lamps"), corridors["lamps"], ambient)
+            if name in spaces:
+                space, building = spaces[name]
+                around, others = set(), []
+                for other in (kinds[o["room"]] for o in building["spaces"]):
+                    around |= {p["mesh"] for p in other["parts"] + other.get("use", [])}
+                    others.append([other["parts"], other.get("use"), other.get("lamps")])
+                around |= {p["mesh"] for p in building.get("parts", [])}
+                key = digest(out, (uses | around) & set(KIT), places, space, building, others, kind.get("sign"), kind.get("lamps"), ambient)
+            else:
+                key = digest(out, uses | beside, places, kind["bays"], kind.get("stairs"), kind.get("sign"), kind.get("lamps"), corridors["lamps"], ambient)
         else:
             uses = {use["mesh"] for k in corridors["kinds"].values() for use in k.get("use", [])}
             key = digest(out, uses | beside | {corridors["lamps"]["fixture"], *ENDS}, corridors, ambient)
@@ -441,7 +552,9 @@ def main():
         begun = time.time()
         s = Scene(out)
         s.sky(ambient)
-        if kind:
+        if name in spaces:
+            result = layers(s, space_of(s, kind, *spaces[name], kinds))
+        elif kind:
             result = layers(s, room(s, kind, corridors))
         else:
             result = {}
@@ -465,6 +578,8 @@ def main():
         np.savez_compressed(file, digest=key, **flat)
         found[name] = np.load(file)
         print(f"LIGHT {name}: {len(result)} things in {time.time() - begun:.0f}s", flush=True)
+    if len(args) > 2:
+        return
     # The states of one thing lie together, so that the game only has to look elsewhere in a file.
     blocks, shapes, index = [], {}, {}
     for name, kept in found.items():
@@ -483,19 +598,21 @@ def main():
             # Tiles are laid from the lowest row on; what is empty above them is left out.
             empty = int(np.argmax(sum(layer.values()).any(axis=(1, 2))))
             layer = {k: a[empty:] for k, a in layer.items()}
-            block = np.concatenate((layer["sky"], layer["sky"] + layer["corridor"]), axis=1)
+            block = layer["sky"]
+            if "corridor" in layer:
+                block = np.concatenate((block, block + layer["corridor"]), axis=1)
             if "own" in layer:
-                block = np.concatenate((block, block + np.concatenate((layer["own"], layer["own"]), axis=1)))
+                block = np.concatenate((block, block + np.tile(layer["own"], (1, block.shape[1] // side, 1))))
             blocks.append(((name, place), block))
-            shapes[name, place] = (side, empty, "own" in layer)
+            shapes[name, place] = (side, empty, "own" in layer, "corridor" in layer)
     sheets, places = pack(blocks)
     meshes = {name: described(kinds.get(name), corridors) for name in names}
     for name, place in sorted(places):
         sheet, x, y = places[name, place]
-        side, empty, own = shapes[name, place]
-        rows = [0, side - empty if own else 0]
+        side, empty, own, beside = shapes[name, place]
+        rows, columns = [0, side - empty if own else 0], [0, side if beside else 0]
         # Night sky, the corridor's lamps, its own, both.
-        states = [[side / ATLAS, side / ATLAS, (x + dx) / ATLAS, (y - empty + dy) / ATLAS] for dy in rows for dx in (0, side)]
+        states = [[side / ATLAS, side / ATLAS, (x + dx) / ATLAS, (y - empty + dy) / ATLAS] for dy in rows for dx in columns]
         index.setdefault(name, {})[place] = {"mesh": meshes[name][place.removesuffix("/top")], "map": f"rooms-{sheet}", "states": states}
     for i, sheet in enumerate(sheets):
         used = max(y for y in range(ATLAS) if sheet[y].any()) + 1

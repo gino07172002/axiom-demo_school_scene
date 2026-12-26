@@ -15,6 +15,8 @@ const B = -32;
 const [HALL, OFFICE, HEAD, STAFF, SICK, WIDE] = [4.5, 18, 22.5, 27, 40.5, 49.5];
 // A view from inside a room of its upper floors, in the room's own metres.
 const upper = (name, floor, x, eye, target, fov) => ({ name, eye: [x + eye[0], floor + eye[1], B + eye[2]], target: [x + target[0], floor + target[1], B + target[2]], fov });
+// The gymnasium, in its own metres east and north; `floor` is what one stands on there.
+const gym = (name, [x, h, y], [tx, th, ty], fov, floor = 0) => ({ name: "gym-" + name, eye: [70 + x, h, -7 - y], target: [70 + tx, th, -7 - ty], fov, floor });
 const fixed = [
   { name: "facade-south", eye: [66, 7.5, 36], target: [28, 4.6, 0], fov: 50 },
   { name: "facade-near", eye: [15, 1.6, 15], target: [7, 6.6, 0], fov: 64 },
@@ -76,6 +78,28 @@ const fixed = [
   upper("instruments-basses", F3, 36, [2.7, 1.6, -3.9], [0.6, 0.9, -1.4], 64),
   upper("film-screen", F3, 40.5, [9.0, 1.6, -3.5], [0.4, 1.5, -3.5], 60),
   upper("film-seats", F3, 40.5, [2.6, 1.6, -1.2], [8.4, 0.6, -4.2], 62),
+  gym("outside", [-14, 2.0, -14], [14, 4.4, 8], 60, -0.16),
+  gym("north", [-7.5, 1.7, 9.5], [3.5, 4.2, 32], 68, -0.16),
+  gym("court", [8.2, 1.6, 9.4], [19.5, 2.4, 34], 66),
+  gym("south", [27, 1.6, 37.5], [14, 2.4, 9], 66),
+  gym("gallery", [31.2, 5.2, 11], [13, 1.4, 33], 66, 3.6),
+  gym("hoop", [16.5, 1.6, 15.5], [19.4, 3.6, 9], 60),
+  gym("carts", [13.2, 1.55, 11.4], [16.4, 0.7, 7.6], 60),
+  gym("stage", [14.6, 1.6, 31.0], [19.6, 3.2, 42], 62),
+  gym("wing", [9.4, 2.55, 44.6], [6.6, 1.5, 40.3], 66, 1),
+  gym("speech", [19, 2.6, 44], [19, 2.4, 20], 66, 1),
+  gym("hall", [0.7, 1.6, 6.9], [8.6, 1.0, 3.2], 66),
+  gym("trophies", [5.6, 1.5, 4.9], [4.9, 1.35, 7.2], 56),
+  gym("stairs", [11.3, 1.55, 8.6], [12.9, 2.0, 2.2], 66),
+  gym("store", [17.9, 1.6, 7.0], [23.4, 0.8, 1.4], 66),
+  gym("store-east", [30.6, 1.6, 5.8], [23.5, 0.8, 1.6], 66),
+  gym("men", [5.2, 1.6, 13.9], [1.6, 0.9, 9.0], 68),
+  gym("women", [5.2, 1.6, 20.9], [1.6, 0.9, 16.0], 68),
+  gym("club", [5.5, 1.6, 22.0], [1.2, 0.9, 26.2], 68),
+  gym("lobby", [0.6, 1.6, 38.6], [4.8, 0.9, 34.2], 68),
+  gym("way", [-14.6, 1.6, 5.9], [0, 1.4, 5.9], 62),
+  gym("annex", [-4.5, 1.6, 14], [0, 1.7, 30], 66, -0.16),
+  gym("east", [38.5, 1.6, -3], [32, 4.4, 22], 66, -0.16),
 ];
 const doors = [
   { name: "cubicle-near", eye: [WOMEN + 2.05, 1.55, -2.62], target: [WOMEN + 3.9, 0.55, -2.36], fov: 62, use: "A-1F/wc-women/cubicle-e3" },
@@ -116,14 +140,17 @@ for (const time of ["morning", "noon", "evening", "night"]) {
   const shots = cameras.map((c, i) => {
     const inside = [0, B].some((z) => c.eye[2] < z && c.eye[2] > z - 10);
     const storey = !inside ? 0 : c.eye[1] > RF ? RF : 3.6 * Math.floor(c.eye[1] / 3.6);
-    const { feet, use, ...camera } = c;
+    const { feet, use, floor, ...camera } = c;
     // The player looks there too: that decides which probes are baked first.
     const [x, y, z] = c.target.map((v, k) => v - c.eye[k]);
     const degrees = (rad) => (rad * 180) / Math.PI;
-    const place = { at: feet ?? [c.eye[0], storey, c.eye[2]], yaw: degrees(Math.atan2(x, -z)), pitch: degrees(Math.atan2(y, Math.hypot(x, z))) };
+    const place = { at: feet ?? [c.eye[0], floor ?? storey, c.eye[2]], yaw: degrees(Math.atan2(x, -z)), pitch: degrees(Math.atan2(y, Math.hypot(x, z))) };
     const call = (action, args) => ({ kind: "call", capability: "school", action, args });
     const commands = [...(i ? [] : setup), call("place", place), ...(use ? [call("use", { id: use })] : [])];
-    return { ...camera, name: `${time}-${c.name}`, commands, ...(use ? { wait_frames: 120 } : {}) };
+    // The first waits until the probes were baked again after the start (probes.rs, SETTLED), one
+    // with something to use until that has moved.
+    const frames = i ? use && 120 : 400;
+    return { ...camera, name: `${time}-${c.name}`, commands, ...(frames ? { wait: "frames", wait_frames: frames } : {}) };
   });
-  fs.writeFileSync(path.join(root ?? dir, `shots-${time}.json`), JSON.stringify({ default_wait_frames: 32, default_fov: 60, shots }, null, 1) + "\n");
+  fs.writeFileSync(path.join(root ?? dir, `shots-${time}.json`), JSON.stringify({ wait: "settled", default_wait_frames: 90, default_fov: 60, shots }, null, 1) + "\n");
 }
