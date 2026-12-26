@@ -3,12 +3,17 @@
 # GPU's work for a frame, millions of clock cycles, and compares runs at different clocks as long as
 # the GPU is what limits them (`busy` near 100). About a minute. The window must stay in
 # front. Writes acceptance/out/perf/perf.json. A laptop throttles after a few seconds of load:
-# -CoolTo 60 waits (at most 40 s) for a cool GPU; then measure one view at a time.
+# -CoolTo 60 waits (at most 40 s) for a cool GPU; then measure one view at a time. -Exe and -Pack
+# measure another build, for a comparison.
 param([int]$Port = 4872, [switch]$Release, [double]$Seconds = 2, [int]$CoolTo = 0,
-    [string[]]$Times = @('morning', 'night'), [string[]]$Levels = @('high', 'low'), [string[]]$Only = @())
+    [string[]]$Times = @('morning', 'night'), [string[]]$Levels = @('high', 'low'), [string[]]$Only = @(),
+    [string]$Exe = '', [string]$Pack = '')
 $ErrorActionPreference = 'Stop'
+# The game answers in UTF-8, whatever the console it is measured from is set to.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $root ("target\{0}\school.exe" -f $(if ($Release) { 'release' } else { 'debug' }))
+if (-not $Exe) { $Exe = Join-Path $root ("target\{0}\school.exe" -f $(if ($Release) { 'release' } else { 'debug' })) }
+if (-not $Pack) { $Pack = "$root\content\campus" }
 $out = Join-Path $root 'acceptance\out\perf'
 New-Item -ItemType Directory -Force $out | Out-Null
 # The world in a database of an earlier run may have another format.
@@ -23,12 +28,20 @@ function GpuLog {
     # The last line may be half written.
     @($text -split "`r?`n" | Where-Object { $_ -match '^\d+, \d+, \d+, \d+$' } | ForEach-Object { , [int[]]($_ -split ', ') })
 }
-$game = Start-Process $exe "--db `"$out\perf.sqlite`" --pack `"$root\content\campus`" play --start --port $Port" `
+$game = Start-Process $exe "--db `"$out\perf.sqlite`" --pack `"$Pack`" play --start --port $Port" `
     -PassThru -RedirectStandardOutput "$out\play.out" -RedirectStandardError "$out\play.err"
 $null = $game.Handle
 function Send($request) {
     [IO.File]::WriteAllText("$out\request.json", ($request | ConvertTo-Json -Depth 8 -Compress))
-    $answer = & $exe --connect "127.0.0.1:$Port" rpc "$out\request.json"
+    # While the campus is loading the game has no time to answer. Every request here may be repeated.
+    # What the client writes to its error stream must not end the script.
+    $ErrorActionPreference = "Continue"
+    foreach ($try in 1..12) {
+        $answer = & $exe --connect "127.0.0.1:$Port" rpc "$out\request.json" 2>$null
+        if (-not $LASTEXITCODE) { break }
+        if ($game.HasExited) { throw 'the game ended' }
+        Start-Sleep -Milliseconds 500
+    }
     if ($LASTEXITCODE) { throw "request failed: $answer" }
     $answer | ConvertFrom-Json
 }

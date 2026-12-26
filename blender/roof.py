@@ -149,11 +149,5 @@ def roof_clock():
     r = 0.62
     m.rod((0, -0.12, 0), "y", 0.12, r, "steel.white", 28)
     m.dial("clock", (0, -0.1215, 0), r * 0.93, 28, south=True)
-    # Half past four, like the clocks in the rooms.
-    for degrees, long, thick, y in ((135, 0.3, 0.036, -0.126), (180, 0.46, 0.024, -0.13)):
-        a = math.radians(degrees)
-        s, c = math.sin(a), math.cos(a)
-        w = thick / 2
-        corners = [(-w * c, w * s), (w * c, -w * s), (long * s + w * c, long * c - w * s), (long * s - w * c, long * c + w * s)]
-        m._face("black", [(x, y, z) for x, z in corners], corners)
+    m.clocks.append(((0, -0.1215, 0), (0, -1, 0), "roof.clock"))
     return m

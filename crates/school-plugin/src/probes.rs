@@ -1,8 +1,7 @@
 //! Which reflection probes the engine gets. It has eight, and takes the ones of the highest
-//! priority wherever they are (GAP: E-11); and while there is one in the world it draws everything
-//! around it, seen or not (GAP: E-25). So the world has a single one, which is enabled only while
-//! others are baked, and the eight that count for where the viewer is are put into the picture
-//! here: the nearest corridors and rooms, and one for all other rooms of a storey.
+//! priority wherever they are (GAP: E-11). So the world has a single one, which is enabled only
+//! while others are baked, and the eight that count for where the viewer is are put into the
+//! picture here: the nearest corridors and rooms, and one for all other rooms of a storey.
 use axiom_core::{ReflectionProbeSource, RenderReflectionProbe};
 use axiom_runtime::{
     presentation::{RenderFrame, SceneLight, SceneProbe},
@@ -44,8 +43,6 @@ struct Baked {
     key: Key,
     /// The engine bakes a probe again when its far plane is another; this makes it one.
     stamp: u32,
-    /// Its lamps were out of sight, and the engine drops those (GAP: E-26).
-    blind: bool,
 }
 
 /// Probes that are being baked: which place each gets.
@@ -106,18 +103,16 @@ impl Probes {
             let p = &site.probes[probe];
             let on = |id: &String| site.lamps.iter().position(|g| g.id == *id).is_some_and(|i| lamps[i]);
             let key = Key { probe, light: self.light, lamps: p.lamps.iter().map(on).collect() };
-            let blind = !in_sight(eye, forward, p.at.into());
-            let done = self.places[place].as_ref().is_some_and(|b| b.key == key && (blind || !b.blind));
-            if !done {
-                places.push((place, key, blind));
+            if self.places[place].as_ref().map(|b| &b.key) != Some(&key) {
+                places.push((place, key, !in_sight(eye, forward, p.at.into())));
             }
         }
         // One storey at a time, so that its lamps can all shine; what is in sight comes first.
-        places.sort_by_key(|(place, _, blind)| (*blind, *place));
+        places.sort_by_key(|(place, _, unseen)| (*unseen, *place));
         let floor = &site.probes[places.first()?.1.probe].floor;
         places.retain(|(_, key, _)| site.probes[key.probe].floor == *floor);
         self.stamp = (self.stamp + 1) % 1000;
-        let baked = |(place, key, blind)| (place, Baked { key, stamp: self.stamp, blind });
+        let baked = |(place, key, _)| (place, Baked { key, stamp: self.stamp });
         let places: Vec<_> = places.into_iter().map(baked).collect();
         // One more, for the picture in which the world does not have the probe yet.
         let left = Cell::new(places.len().div_ceil(PER_PICTURE) + 1);
@@ -141,7 +136,8 @@ impl Probes {
         all
     }
 
-    /// Replaces the probes of the picture; true while it must show everything around.
+    /// Replaces the probes of the picture; true while it must show everything around. `lamps`:
+    /// those whose lights shine, none while their light comes from pictures.
     pub fn extract(&self, site: &Site, lamps: &[bool], state: &RuntimeState, template: &RenderReflectionProbe, frame: &mut RenderFrame) -> bool {
         // Before the world has its probe, the meshes of the picture are only those in sight.
         let batch = self.batch.as_ref().filter(|b| !frame.probes.is_empty() || b.left.get() == 0);
@@ -229,8 +225,7 @@ fn choose(have: &[Option<usize>], mut candidates: Vec<(usize, f32)>) -> Vec<Opti
     places
 }
 
-/// Whether the lamps around a point are among those the engine keeps for a view: it drops lights
-/// that do not reach into the picture.
+/// Whether what is around a point may be in the picture.
 fn in_sight(eye: Vec3, forward: Vec3, at: Vec3) -> bool {
     let to = at - eye;
     let reach = 5.0;

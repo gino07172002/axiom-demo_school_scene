@@ -13,6 +13,8 @@ pub const SYSTEM: &str = "school.play";
 pub const CAMERA: &str = "camera";
 pub const SUN: &str = "sun";
 pub const STEPS: &str = "player.steps";
+/// Stays around the camera, if there is one.
+pub const SKY: &str = "sky";
 /// The one reflection probe of the world: enabled while the plugin has probes baked.
 pub const PROBE: &str = "probe";
 
@@ -30,6 +32,9 @@ pub struct Site {
     pub daylights: Vec<Daylight>,
     pub distant: Vec<Distant>,
     pub probes: Vec<Probe>,
+    /// Sorted by entity.
+    pub baked: Vec<Baked>,
+    pub clocks: Vec<Clock>,
     pub times: Vec<TimeOfDay>,
     pub tour: Vec<Shot>,
     /// How many lamp lights may shine at once (the engine has no light culling by room,
@@ -103,6 +108,29 @@ pub struct LampGroup {
     pub lights: Vec<Lamp>,
     /// Entities shown while the lamps are on.
     pub lit: Vec<String>,
+}
+
+/// Something with a picture of the light that falls on it at night (`render.lightmap`), one for
+/// every state of the lamps around it. Lights pass through walls (docs/ENGINE-GAPS.md E-02), and
+/// only a few can shine; the light in a picture stays in its room and costs nothing.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Baked {
+    pub entity: String,
+    /// The lamp groups of its room, if that has its own, and of the corridor beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<String>,
+    pub corridor: String,
+    /// Where in the picture: only the night sky, the corridor's lamps, its own, both.
+    pub states: [[f32; 4]; 4],
+}
+
+/// Entities that turn about their origin's z axis; at 0 they show twelve.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clock {
+    pub hour: String,
+    pub minute: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -179,8 +207,11 @@ pub struct Sky {
 pub struct TimeOfDay {
     pub id: String,
     pub name: String,
+    /// Hours and minutes on the clocks.
+    pub clock: [u32; 2],
     pub sun: Sun,
-    /// Absent: nothing comes in through the windows.
+    /// Absent: it is night. Nothing comes in through the windows, and rooms have the light of
+    /// `Site.baked`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daylight: Option<Sky>,
     /// `render.set_environment` arguments: ambient, fog, sky, post.
@@ -224,6 +255,7 @@ impl Site {
         ensure!(!self.tour.is_empty(), "school.site needs a tour shot");
         for t in &self.times {
             ensure!(t.environment.is_object(), "the environment of {} is not an object", t.id);
+            ensure!(t.clock[0] < 24 && t.clock[1] < 60, "there is no {:?} o'clock ({})", t.clock, t.id);
         }
         for s in &self.tour {
             ensure!(
@@ -235,6 +267,11 @@ impl Site {
         for p in &self.probes {
             for group in &p.lamps {
                 ensure!(self.lamps.iter().any(|g| g.id == *group), "the probe {} has unknown lamps {group}", p.id);
+            }
+        }
+        for b in &self.baked {
+            for group in b.own.iter().chain([&b.corridor]) {
+                ensure!(self.lamps.iter().any(|g| g.id == *group), "{} is lit by unknown lamps {group}", b.entity);
             }
         }
         for c in &self.colliders {

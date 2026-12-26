@@ -64,6 +64,15 @@ const good = {
     change: (dir) => fs.copyFileSync(path.join(dir, "content/campus/mesh/art.fit.glb"), path.join(dir, "content/campus/mesh/classroom.fit.glb")),
     walk: () => new Walk().call("go", { id: "A-1F/1-2" }).wait(10).check("/area_kind", "eq", "classroom").call("go", { id: "A-2F/2-1" }).wait(10).check("/area_kind", "eq", "classroom"),
   },
+  // A kind of room nobody has seen: its plate is made and its light baked without being asked for.
+  "new-kind": {
+    change: (dir) => {
+      const room = JSON.parse(fs.readFileSync(path.join(dir, "kit/rooms/council.json"), "utf8"));
+      edit(dir, "kit/rooms/club.json", () => ({ ...room, name: "文芸部室", plate: "文芸部室" }));
+      edit(dir, "site/floors/a-2f.json", (f) => void (f.bays.find((b) => b.id === "store").room = "club"));
+    },
+    walk: () => new Walk().call("go", { id: "A-2F/store" }).wait(10).check("/area_kind", "eq", "club").check("/area_name", "eq", "文芸部室"),
+  },
   // A1-2
   "two-storeys": { change: high(2), walk: () => climb("A", 2) },
   "four-storeys": { change: high(4), walk: () => climb("A", 4) },
@@ -107,6 +116,7 @@ const bad = {
   "no sound": [classroom((r) => (r.use[2].sound = "clack")), "kit/rooms/classroom.json: use[2].sound: ", "no clip clack"],
   "a window without a size": [classroom((r) => (r.daylight.size = [8, 0])), "kit/rooms/classroom.json: daylight: ", "must be positive"],
   "an unknown stand-in": [classroom((r) => (r.parts[2].far = "classroom.desks.farr")), "kit/rooms/classroom.json: parts[2].far: ", "no module classroom.desks.farr"],
+  "a model whose light is that of another": [classroom((r) => (r.parts[1].mesh = "art.fit")), "kit/rooms/classroom.json: ", "no light is baked for parts/1:"],
   "a stand-in shown from inside": [classroom((r) => (r.parts[2].reach = 0)), "kit/rooms/classroom.json: parts[2].reach: ", "at least 1 m"],
   "an unknown backdrop": [(dir) => edit(dir, "site/campus.json", (c) => void (c.backdrop = ["site.farr"])), "site/campus.json: backdrop[0]: ", "no module site.farr"],
   "a lamp without a size": [(dir) => edit(dir, "kit/corridors.json", (c) => void (c.lamps.light.size = [4, 0])), "kit/corridors.json: lamps.light: ", "must be positive"],
@@ -119,10 +129,12 @@ function copy(name, change, models) {
   const dir = path.join(out, name.replaceAll(" ", "-"));
   fs.rmSync(dir, { recursive: true, force: true });
   for (const part of ["site", "kit", "audio"]) fs.cpSync(path.join(root, part), path.join(dir, part), { recursive: true });
+  fs.mkdirSync(path.join(dir, "textures"));
+  fs.copyFileSync(path.join(root, "textures/sky.png"), path.join(dir, "textures/sky.png"));
   const pack = path.join(dir, "content", "campus");
   fs.mkdirSync(pack, { recursive: true });
-  fs.copyFileSync(path.join(root, "content/campus/modules.json"), path.join(pack, "modules.json"));
-  if (models) fs.cpSync(path.join(root, "content/campus/mesh"), path.join(pack, "mesh"), { recursive: true });
+  for (const file of ["modules.json", "light.json"]) fs.copyFileSync(path.join(root, "content/campus", file), path.join(pack, file));
+  for (const folder of models ? ["mesh", "light"] : []) fs.cpSync(path.join(root, "content/campus", folder), path.join(pack, folder), { recursive: true });
   change(dir);
   return dir;
 }

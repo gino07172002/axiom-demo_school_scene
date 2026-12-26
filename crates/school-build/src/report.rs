@@ -1,7 +1,7 @@
 //! content/campus/report.json: what the campus costs, against the limits of docs/ACCEPTANCE.md.
 use crate::{
     bundle::Bundles,
-    check::{room_file, Problems, CAMPUS},
+    check::{room_file, Problems, CAMPUS, LIGHT},
     compose::Built,
     describe::Source,
 };
@@ -14,11 +14,15 @@ const SHELL: usize = 3_000;
 const FURNITURE: usize = 12_000;
 const SMALL: usize = 800;
 const ALL: usize = 600_000;
-/// What the engine takes (docs/ENGINE-GAPS.md E-27, E-28, E-11). A file is one module or several.
-const FILES: usize = 128;
+/// What the engine takes (docs/ENGINE-GAPS.md E-28, E-11). A file is one module or several.
+const FILES: usize = 512;
 const PARTS: usize = 8_192;
 const LIGHTS: usize = 128;
 const ENTITIES: usize = 2_048;
+/// Pictures of the lamps' light by blender/light.py: the engine takes 8 M texels, and each has 2048 x
+/// 2048 of 8 bytes.
+const LIGHT_MAPS: usize = 2;
+const LIGHT_MAP: f64 = 33.6;
 /// Megabytes of textures and meshes, C-4 with room for what the engine itself needs.
 const VIDEO_MEMORY: f64 = 1_100.0;
 
@@ -53,7 +57,11 @@ pub fn report(source: &Source, built: &Built, bundles: &Bundles, problems: &mut 
         let count = built.placed.iter().filter(|(_, mesh)| mesh == name).count();
         meshes.insert(name.clone(), json!({"count": count, "triangles": kit[name].triangles}));
     }
-    let memory = (bundles.bytes() as f64 / 1e5).round() / 10.0;
+    let maps = source.light.maps.len();
+    if maps > LIGHT_MAPS {
+        problems.add(LIGHT, "maps", format!("{maps} pictures, at most {LIGHT_MAPS}: give modules fewer texels (blender/kit.py)"));
+    }
+    let memory = ((bundles.bytes() as f64 / 1e6 + maps as f64 * LIGHT_MAP) * 10.0).round() / 10.0;
     if memory > VIDEO_MEMORY {
         problems.add(CAMPUS, "buildings", format!("the campus needs {memory} MB on the graphics card, at most {VIDEO_MEMORY}"));
     }

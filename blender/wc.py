@@ -193,7 +193,8 @@ def urinal(m, y):
     inside = [(x, y, 0.175, 0.15, 0.27), (x, y, 0.16, 0.135, 0.2), (x, y, 0.1, 0.09, 0.15)]
     loft(m, outside + inside, "ceramic", 20, 3.2, "ceramic.deep", within=("ceramic.in", "ceramic.deep"))
     m.ball((x, y, 0.148), 0.045, "steel", 10, 4, 0.5)
-    # Its top is dull: the evening sun reaches it through the wall and would glare. GAP: E-24
+    # Its top is dull: the evening sun reached it through the wall and glared before
+    # the engine was mended (E-24).
     m.slab(WEST, y - 0.19, z1, WEST + 0.2, y + 0.19, z1 + 0.05, "paper", 0.03, edge="ceramic")
     m.rod((WEST + 0.05, y, z1 + 0.05), "z", 0.16, 0.012, "alu", 6)
     m.box(WEST, y - 0.05, z1 + 0.2, WEST + 0.03, y + 0.05, z1 + 0.32, "steel", "west")

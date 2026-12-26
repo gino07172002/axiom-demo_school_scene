@@ -46,6 +46,12 @@
 | **夜晚的放送室** | **夜晚的視聽教室** |
 | ![夜晚的放送室](docs/images/radio-night.jpg) | ![夜晚的視聽教室](docs/images/film-night.jpg) |
 
+夜裡每間房的燈各自開關。關燈的房間只剩走廊和窗外的光,從外面也看得出哪幾間亮著:
+
+| 部分房間關燈 | 關燈的教室 |
+|---|---|
+| ![夜晚的校舍,有些窗戶是暗的](docs/images/facade-odd.jpg) | ![關燈的教室,走廊的光從窗戶透進來](docs/images/classroom-dark.jpg) |
+
 準心指到能用的東西時,右下角出現提示:
 
 ![右下角的開門提示](docs/images/prompt-door.jpg)
@@ -54,7 +60,7 @@
 
 ## 目前進度
 
-里程碑 M6,目前有兩棟三層校舍:
+里程碑 M7,目前有兩棟三層校舍:
 
 - **教室棟**(三層,長 58.5 m):12 間教室、每層男女廁所與走廊洗手台、教材室、生徒会室、東西兩座樓梯,以及有水塔、冷氣室外機與圍網的屋頂。
 - **管理棟**(三層,同樣長):
@@ -63,16 +69,16 @@
   - 三樓:理科室與準備室、音樂室與樂器庫、視聽教室。
 - 兩棟之間的**中庭**:步道、草地、灌木、長椅與校訓石碑。
 
-所有房間都走得進去。能開門(包括廁所隔間)、能開關燈,有早晨、中午、黃昏、夜晚四個時段。校舍由描述檔組成:換一間房間只要改一個字,寫錯時建置會拒絕並指出位置,見 [怎麼改校舍](docs/EXTENDING.md)。體育館、泳池、操場設施與隱密空間在後續里程碑,見 [計畫](docs/plan-school.md)。
+所有房間都走得進去。能開門(包括廁所隔間)、能開關燈。早晨、中午、黃昏、夜晚四個時段可以隨時切換:太陽、雲、影子和校內的時鐘在 3 秒內慢慢變過去,燈在天快黑時亮起。校舍由描述檔組成:換一間房間只要改一個字,寫錯時建置會拒絕並指出位置,見 [怎麼改校舍](docs/EXTENDING.md)。體育館、泳池、操場設施與隱密空間在後續里程碑,見 [計畫](docs/plan-school.md)。
 
 整個校園約 41 萬個三角形,做法見 [怎麼減面而不改變畫面](docs/TRIANGLES.md)。
 
 已知問題:
 
-- 效能還沒確認達標。目標是 1805×950 下每格 33 ms 以內(GeForce MX150 筆電),但量測時 GPU 一直過熱降頻到 139 MHz,實機只有 4–8 FPS,沒有一筆全速的樣本。由降頻數據換算(M6,夜晚),高畫質約 40–54 ms、低畫質約 19–32 ms,只是粗估,但高畫質很可能超過目標。標題畫面可切到低畫質(關閉環境光遮蔽、燈光減半)。
+- 效能還沒確認達標。目標是 1805×950 下每格 33 ms 以內(GeForce MX150 筆電),但測試機一直過熱降頻,沒有一筆全速的樣本,實機高畫質只有 5–10 FPS。由降頻數據換算,全速時夜晚的教室與走廊約 30 ms,早晨的走廊約 49 ms,會超過目標。標題畫面可切到低畫質(關閉環境光遮蔽、燈光減半)。
 - 鏡子的倒影模糊(引擎沒有平面反射,E-10)。
-- 燈光會穿牆(引擎還沒有局部光的陰影),目前只讓同一層樓的燈發光來遮掩。
-- 太陽低的時候(早晨、黃昏),樓梯間的牆角有一條極細的亮線(引擎的陰影偏移,E-24);教室的時鐘四個時段都停在 4 點半。
+- 白天和黃昏開燈時,燈光會穿牆(引擎還沒有局部光的陰影,E-02),目前只讓同一層樓的燈發光來遮掩。夜晚沒有這個問題:夜裡的燈光是事先算好的圖。
+- 夜裡開關燈是一次跳過去,不會淡入;打開的門也不會多放光進來。
 
 ## 操作
 
@@ -98,10 +104,12 @@
 
 ```powershell
 node audio/render.mjs          # 音樂與音效(約 1 分鐘)
-scripts/build.ps1 -Kit         # Blender 模組與世界(約 10 分鐘;只改描述檔時不加 `-Kit`)
+scripts/build.ps1 -Kit         # Blender 模組、夜裡的燈光與世界(約 20 分鐘;只改描述檔時不加 `-Kit`)
+scripts/build.ps1 -Light       # 只重算夜裡的燈光(房間裡的位置或燈改了的時候)
 cargo run -p school-app        # 開始玩
 scripts/verify.ps1             # 不開視窗,自動走 14 條路線:樓梯到屋頂、門、開關、中庭到昇降口、管理棟每間房間等
 scripts/shots.ps1              # 固定機位截圖
+node acceptance/lights.mjs     # 產生時段切換、逐房開關燈的拍攝腳本
 node acceptance/coplanar.mjs   # 找出會閃爍的重疊表面
 node acceptance/visible.mjs    # 幾個視角送出多少、看得到多少
 node acceptance/materials.mjs  # 檢查每種材質的貼圖,更新 docs/MATERIALS.md
@@ -125,7 +133,8 @@ acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 | 換某個模組的模型 | `blender/` 裡同名的函式,再跑 `scripts/build.ps1 -Kit -Only 名稱` |
 | 改材質 | `blender/surfaces.py` |
 | 改海報、通知、板書、窗外街景 | `textures/src/make.mjs`(管理棟一樓的在 `office.mjs`,特別教室的在 `special.mjs`),執行後再跑 `scripts/build.ps1 -Kit` |
-| 改時段、導覽路線、出生點 | `site/presentation.json` |
+| 改時段、時鐘、導覽路線、出生點 | `site/presentation.json` |
+| 改雲、日月、星星 | `site/sky.wgsl` 與 `textures/src/sky.mjs` |
 | 換音樂或音效 | `audio/` 放同名的 WAV,或改 `audio/sounds.json` |
 
 改完 JSON 跑 `scripts/build.ps1` 即可,不必動程式。
@@ -143,7 +152,7 @@ acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 
 ## 素材來源
 
-- 模型、材質:本 repo 的 Blender 與 NumPy 腳本產生,沒有第三方貼圖。
+- 模型、材質、夜裡的燈光:本 repo 的 Blender 與 NumPy 腳本產生,沒有第三方貼圖。雲與星星由 [sky.mjs](textures/src/sky.mjs) 算出。
 - 音樂:Gemini(`agy -p`)作曲的樂譜 [after_class.json](audio/score/after_class.json),由 `audio/render.mjs` 算繪。
 - 文化祭海報:codex 生成。其他張貼物、板書、書背與街景:本 repo 的 [make.mjs](textures/src/make.mjs) 用 HTML 與 Canvas 排版,印刷品與板書已進版控。
 - 門牌與校訓的字形:BIZ UDGothic,只輸出用到的字的外框。

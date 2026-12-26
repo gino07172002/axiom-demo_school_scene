@@ -6,8 +6,8 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use glam::{Quat, Vec3};
 use school_schema::{
-    distance, Area, Collider, Daylight, Distant, Interact, Lamp, LampGroup, Look, Place, Pose, Probe, ProbeKind, Shot,
-    Site, Use, CAMERA, CAPABILITY, INTERACT, PROBE, SITE, STEPS, SUN, SYSTEM,
+    distance, Area, Baked, Clock, Collider, Daylight, Distant, Interact, Lamp, LampGroup, Look, Place, Pose, Probe, ProbeKind, Shot,
+    Site, Use, CAMERA, CAPABILITY, INTERACT, PROBE, SITE, SKY, STEPS, SUN, SYSTEM,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,6 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The outer faces of a building, in metres north of its inner south wall.
 const SOUTH: f32 = -0.18;
 const NORTH: f32 = 10.18;
+/// Where the sky's files are in the pack.
+pub const SKY_SHADER: &str = "sky/sky.wgsl";
+pub const SKY_PICTURE: &str = "sky/sky.png";
 /// Metres from the fence of a roof at which its wires show.
 const FENCE: f32 = 9.0;
 /// Lamps up to this far from somebody's head, in metres, must all be able to shine at once.
@@ -104,6 +107,18 @@ struct Composer<'a> {
     rooms: BTreeMap<String, (Frame, &'a Room, String)>,
     /// The windows of the storey that is being filled.
     windows: Vec<Glass>,
+    /// `render.lightmap` of entities that are not there yet.
+    lit: BTreeMap<String, Value>,
+}
+
+/// What lights a thing: a kind of room (or "corridor") and the groups of lamps there.
+#[derive(Clone, Copy)]
+struct Lit<'s> {
+    kind: &'s str,
+    own: Option<&'s str>,
+    corridor: &'s str,
+    /// On the last storey, where some things have a light of their own.
+    top: bool,
 }
 
 /// Windows from the first to the last metre of a storey, and the rooms behind them.
@@ -143,6 +158,8 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
             daylights: vec![],
             distant: vec![],
             probes: vec![],
+            baked: vec![],
+            clocks: vec![],
             times: p.times.clone(),
             tour: vec![],
             lamp_budget: p.lamp_budget,
@@ -155,12 +172,18 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
         origins: BTreeMap::new(),
         rooms: BTreeMap::new(),
         windows: vec![],
+        lit: BTreeMap::new(),
     };
     for mesh in &source.campus.ground {
         c.place(format!("ground/{mesh}"), mesh, Frame::new([0.0; 3], 0.0), true)?;
     }
     for mesh in &source.campus.backdrop {
         c.place(format!("backdrop/{mesh}"), mesh, Frame::new([0.0; 3], 0.0), false)?;
+    }
+    if let Some(mesh) = &source.campus.sky {
+        let visual = c.mesh(SKY, mesh, false)?;
+        let frame = Frame::new([0.0; 3], 0.0);
+        c.entity(SKY.into(), json!({"core.transform": frame.transform(), "render.static_mesh": visual, "render.material": {"id": SKY}}))?;
     }
     for (placed, (building, floors)) in source.campus.buildings.iter().zip(&source.buildings) {
         c.building(placed, building, floors)?;
@@ -170,6 +193,8 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
     for probe in &mut c.site.probes {
         probe.lamps.retain(|g| c.groups.contains_key(g));
     }
+    let groups = &c.groups;
+    c.site.baked.retain(|b| groups.contains_key(&b.corridor));
     c.site.lamps = std::mem::take(&mut c.groups).into_values().collect();
     c.examine(problems);
     c.finish()
@@ -178,6 +203,10 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
 impl<'a> Composer<'a> {
     fn entity(&mut self, id: String, components: Value) -> Result<()> {
         ensure!(self.ids.insert(id.clone()), "two entities are called {id}");
+        let mut components = components;
+        if let Some(light) = self.lit.remove(&id) {
+            components["render.lightmap"] = light;
+        }
         self.entities.push(json!({"id": id, "components": components}));
         Ok(())
     }
@@ -189,6 +218,18 @@ impl<'a> Composer<'a> {
         self.site.bounds.insert(mesh.to_owned(), [module.min, module.max]);
         // Its file may become one of several modules (bundle.rs); the tag stays.
         Ok(json!({"mesh": mesh, "cast_shadow": shadow, "tags": [mesh]}))
+    }
+
+    /// The light of the lamps on an entity that is about to be made: on what is at `place` of a room
+    /// or corridor.
+    fn light_of(&mut self, id: String, by: Lit, place: &str) {
+        let room = self.source.light.rooms.get(by.kind);
+        let top = room.filter(|_| by.top).and_then(|r| r.get(&format!("{place}/top")));
+        if let Some(lit) = top.or_else(|| room?.get(place)) {
+            self.lit.insert(id.clone(), json!({"map": lit.map, "scale_offset": lit.states[0]}));
+            let (own, corridor) = (by.own.map(str::to_owned), by.corridor.to_owned());
+            self.site.baked.push(Baked { entity: id, own, corridor, states: lit.states });
+        }
     }
 
     /// A module with its colliders.
@@ -203,6 +244,15 @@ impl<'a> Composer<'a> {
                 rotation: (!turn.is_near_identity()).then(|| turn.to_array().map(tidy)),
             });
         }
+        for (n, dial) in self.source.kit.modules[mesh].clocks.iter().enumerate() {
+            let at = frame.child(dial.at, dial.yaw);
+            let [hour, minute] = ["hour", "minute"].map(|hand| (format!("{id}/clock-{n}-{hand}"), format!("{}.{hand}", dial.hands)));
+            for (id, mesh) in [&hour, &minute] {
+                let visual = self.mesh(id, mesh, false)?;
+                self.entity(id.clone(), json!({"core.transform": at.transform(), "render.static_mesh": visual}))?;
+            }
+            self.site.clocks.push(Clock { hour: hour.0, minute: minute.0 });
+        }
         self.entity(
             id,
             json!({"core.transform": frame.transform(), "render.static_mesh": visual}),
@@ -216,7 +266,11 @@ impl<'a> Composer<'a> {
         let ends = |c: &mut Self, of: &str, kind: &str, frame: Frame, length: f32| -> Result<()> {
             for (end, x) in [("west", 0.0), ("east", length)] {
                 let id = if kind == "end" { format!("{of}/end-{end}") } else { format!("{of}/{kind}/{end}") };
-                c.place(id, &format!("{kind}.{end}"), frame.child([x, 0.0, 0.0], 0.0), true)?;
+                let mesh = format!("{kind}.{end}");
+                if kind == "end" {
+                    c.light_of(id.clone(), Lit { kind: "corridor", own: None, corridor: &format!("{of}/corridor"), top: false }, &mesh);
+                }
+                c.place(id, &mesh, frame.child([x, 0.0, 0.0], 0.0), true)?;
             }
             Ok(())
         };
@@ -258,9 +312,12 @@ impl<'a> Composer<'a> {
             if let (Some(_), Some(exit)) = (&building.roof, &room.roof) {
                 self.room(entry, n, room, at, first as f32 * bay, on)?;
                 let id = format!("{id}/{}", entry.id);
+                let by = Lit { kind: &entry.room, own: None, corridor: &corridor, top: true };
+                self.light_of(format!("{id}/{}", exit.mesh), by, "roof");
                 self.place(format!("{id}/{}", exit.mesh), &exit.mesh, at, true)?;
                 for (k, part) in exit.uses.iter().enumerate() {
                     let from = Origin { file: room_file(&entry.room), field: format!("roof.use[{k}]") };
+                    self.light_of(format!("{id}/{}", part.id), by, &format!("roof/{}", part.id));
                     self.usable(&id, &id, &corridor, part, at, from)?;
                 }
                 if let (Some(roof), false) = (&building.roof, self.origins.contains_key(on.id)) {
@@ -335,12 +392,19 @@ impl<'a> Composer<'a> {
         let width = room.bays as f32 * self.source.kit.bay;
         let depth = if room.open { -7.58 } else { -7.5 };
         let space = [[0.0, -0.3, depth], [width, 3.4, 0.0]];
+        let own = room.lamps.as_ref().filter(|l| l.group.is_none()).map(|_| id.as_str());
+        let by = Lit { kind: &entry.room, own, corridor: on.corridor, top: on.level + 1 == on.levels };
         for (n, part) in room.parts.iter().enumerate() {
             if !part.on.holds(on.level, on.levels) {
                 continue;
             }
             let mesh = part.mesh_at(on.level);
-            self.part(format!("{id}/{mesh}-{n}"), Some(space), part, &mesh, at)?;
+            let name = format!("{id}/{mesh}-{n}");
+            self.light_of(name.clone(), by, &format!("parts/{n}"));
+            if part.far.is_some() {
+                self.light_of(format!("{name}-far"), by, &format!("parts/{n}/far"));
+            }
+            self.part(name, Some(space), part, &mesh, at)?;
         }
         if let Some(window) = &room.daylight {
             let (middle, half) = (x + window.at[0], window.size[0] / 2.0);
@@ -349,25 +413,28 @@ impl<'a> Composer<'a> {
         }
         for i in 0..room.bays {
             let place = at.child([i as f32 * self.source.kit.bay, 0.0, 0.0], 0.0);
+            self.light_of(format!("{id}/facade-{i}"), by, &format!("facade/{i}"));
             self.place(format!("{id}/facade-{i}"), &room.facade, place, true)?;
         }
         if let (Some(text), Some(hang)) = (room.plate_of(&entry.id), room.sign) {
+            self.light_of(format!("{id}/sign"), by, "sign");
             self.place(format!("{id}/sign"), &format!("sign.{text}"), at.child(hang, 0.0), false)?;
         }
         if let Some(lamps) = &room.lamps {
             let group = if lamps.group.is_some() { on.corridor } else { &id };
+            self.light_of(format!("{id}/lamps"), by, "lamps");
             self.fixture(&id, group, on.id, lamps, at)?;
             self.light(&id, group, lamps, at, lamps.light.size[0])?;
         }
         for (i, part) in room.uses.iter().enumerate() {
             let from = Origin { file: file.clone(), field: format!("use[{i}]") };
+            self.light_of(format!("{id}/{}", part.id), by, &part.id);
             self.usable(&id, &id, on.corridor, part, at, from)?;
         }
         let name = room.title(&entry.id);
         self.area(&id, &name, &entry.room, on.id, at, space[0], space[1]);
         // A probe holds the light of its room, so a closed room does not glow with the sky.
-        let own = room.lamps.as_ref().filter(|l| l.group.is_none()).map(|_| id.clone());
-        let lamps = own.into_iter().chain([on.corridor.to_owned()]).collect();
+        let lamps = by.own.into_iter().chain([on.corridor]).map(str::to_owned).collect();
         self.probe(id.clone(), on.id, ProbeKind::Room, at, [width / 2.0, 1.7, -3.75], [[0.0, -0.25, -7.55], [width, 3.65, 0.05]], lamps);
         self.origins.insert(format!("{id} lamps"), Origin { file: on.file.into(), field: format!("bays[{n}]") });
         self.stop(&id, &name, at.pose(&room.arrive), Origin { file, field: "arrive".into() });
@@ -400,10 +467,14 @@ impl<'a> Composer<'a> {
             let kind = kind.with_context(|| format!("no corridor kind {name}"))?;
             let at = frame.child([i as f32 * bay, 0.0, 0.0], 0.0);
             let id = format!("{corridor}/{i}");
+            let by = Lit { kind: "corridor", own: None, corridor: &corridor, top: false };
+            self.light_of(id.clone(), by, name);
+            self.light_of(format!("{id}/lamps"), by, &format!("{name}/lamps"));
             self.place(id.clone(), &kind.mesh, at, true)?;
             self.fixture(&id, &corridor, &floor.id, lamps, at)?;
             for (k, part) in kind.uses.iter().enumerate() {
                 let from = Origin { file: CORRIDORS.into(), field: format!("kinds.{name}.use[{k}]") };
+                self.light_of(format!("{id}/{}", part.id), by, &format!("{name}/{}", part.id));
                 self.usable(&id, &corridor, &corridor, part, at, from)?;
             }
         }
@@ -690,8 +761,7 @@ impl<'a> Composer<'a> {
             "core.transform": {"position": [0, 2, 0]},
             "render.reflection_probe": {
                 "box_extents": [1, 1, 1], "blend_distance": 0.12, "intensity": 1.0, "diffuse_intensity": 1.6,
-                // Not "on_change": the camera moves the shadow's centre, which counts as a
-                // change, and every step would bake again. GAP: E-18
+                // The plugin decides when each of them is baked again, by what lights it.
                 "refresh": "on_load",
                 "source": {"mode": "scene", "far": 40}
             }}))?;
@@ -700,7 +770,18 @@ impl<'a> Composer<'a> {
             "core.transform": {"position": eye},
             "render.camera": {"projection": {"kind": "perspective", "fov_degrees": 60},
                 "near": 0.05, "far": 400, "viewport": [0, 0, 1, 1], "active": true}}))?;
-        let capabilities = json!({"audio": 1, "core": 1, "render": 1, CAPABILITY: 1});
+        ensure!(self.lit.is_empty(), "light for things that are not there: {:?}", self.lit.keys());
+        self.site.baked.sort_by(|a, b| a.entity.cmp(&b.entity));
+        let maps: BTreeMap<_, _> = source.light.maps.iter().map(|m| (m, json!({"path": format!("light/{m}.hdr")}))).collect();
+        let mut capabilities = json!({"audio": 1, "core": 1, "render": 1, CAPABILITY: 1});
+        let mut shaders = json!({"shaders": {}, "materials": {}});
+        if source.campus.sky.is_some() {
+            capabilities["shader"] = json!(1);
+            shaders = json!({
+                "shaders": {SKY: {"file": SKY_SHADER}},
+                "materials": {SKY: {"shader": SKY, "alpha": "blend", "textures": [SKY_PICTURE]}}
+            });
+        }
         let world = json!({
             "schema_version": 2,
             "id": "school-campus",
@@ -713,6 +794,8 @@ impl<'a> Composer<'a> {
                 "render.settings": {"accent": [1, 1, 1], "shadow_extent": 40, "shadow_follow_camera": true},
                 "render.environment": self.site.times[0].environment,
                 "render.mesh_library": {"meshes": {}},
+                "render.lightmaps": {"maps": maps},
+                "render.shaders": shaders,
                 SITE: self.site,
             },
             "entities": self.entities,

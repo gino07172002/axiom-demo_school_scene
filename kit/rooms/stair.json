@@ -19,7 +19,7 @@
   "lamps": {
     "fixture": "stair.lamps",
     "group": "corridor",
-    "light": { "at": [2.25, 2.55, -5.6], "size": [1.2, 0.4], "intensity": 3.0, "range": 6.5 }
+    "light": { "at": [2.25, 2.55, -5.6], "size": [1.2, 0.4], "intensity": 3.45, "range": 6.5 }
   },
   "use": [
     {

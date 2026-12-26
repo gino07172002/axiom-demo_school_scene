@@ -12,6 +12,7 @@ pub const PRESENTATION: &str = "site/presentation.json";
 pub const CAMPUS: &str = "site/campus.json";
 pub const CORRIDORS: &str = "kit/corridors.json";
 pub const SOUNDS: &str = "audio/sounds.json";
+pub const LIGHT: &str = "content/campus/light.json";
 
 pub fn floor_file(name: &str) -> String {
     format!("site/floors/{name}.json")
@@ -30,6 +31,8 @@ pub struct Problems {
     pub missing: BTreeSet<String>,
     /// How many of the problems are such modules.
     pub missing_named: usize,
+    /// How many are rooms whose light is not baked (yet).
+    pub dark: usize,
 }
 
 impl Problems {
@@ -52,7 +55,8 @@ impl Problems {
 impl fmt::Display for Problems {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         for (file, field, why) in &self.list {
-            writeln!(f, "{file}: {field}: {why}")?;
+            let field = if field.is_empty() { String::new() } else { format!("{field}: ") };
+            writeln!(f, "{file}: {field}{why}")?;
         }
         Ok(())
     }
@@ -76,6 +80,9 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
     }
     for (i, mesh) in s.campus.backdrop.iter().enumerate() {
         module(s, p, mesh, CAMPUS, format!("backdrop[{i}]"));
+    }
+    if let Some(mesh) = &s.campus.sky {
+        module(s, p, mesh, CAMPUS, "sky".into());
     }
     for name in ["base.bay", "base.west", "base.east", "end.west", "end.east", "roof.bay", "roof.west", "roof.east"] {
         module(s, p, name, CAMPUS, "buildings".into());
@@ -141,6 +148,15 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
     }
     for (name, room) in &s.rooms {
         let file = room_file(name);
+        let parts = room.parts.iter().enumerate();
+        let far = parts.clone().filter_map(|(i, part)| Some((format!("parts/{i}/far"), part.far.as_deref()?)));
+        let places = parts.map(|(i, part)| (format!("parts/{i}"), part.mesh.as_str())).chain(far);
+        let places = places.chain((0..room.bays).map(|i| (format!("facade/{i}"), room.facade.as_str())));
+        let places = places.chain(room.uses.iter().map(|u| (u.id.clone(), u.mesh.as_str())));
+        let places = places.chain(room.sign.map(|_| ("sign".into(), "sign")));
+        let roof = room.roof.iter().flat_map(|r| r.uses.iter().map(|u| (format!("roof/{}", u.id), u.mesh.as_str())).chain([("roof".into(), r.mesh.as_str())]));
+        let places = places.chain(roof);
+        light(s, p, name, &file, places.chain(room.lamps.as_ref().map(|l| ("lamps".into(), l.fixture.as_str()))));
         p.check(room.bays > 0, &file, "bays", || "a room is at least one bay wide".into());
         module(s, p, &room.facade, &file, "facade".into());
         for (i, part) in room.parts.iter().enumerate() {
@@ -166,8 +182,12 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
     }
     self::lamps(s, p, CORRIDORS, &s.corridors.lamps);
     window(p, CORRIDORS, s.corridors.daylight.as_ref());
+    light(s, p, "corridor", CORRIDORS, ["end.west", "end.east"].map(|end| (end.to_owned(), end)).into_iter());
     for (name, kind) in &s.corridors.kinds {
         module(s, p, &kind.mesh, CORRIDORS, format!("kinds.{name}.mesh"));
+        let places = kind.uses.iter().map(|u| (format!("{name}/{}", u.id), u.mesh.as_str()));
+        let lamps = (format!("{name}/lamps"), s.corridors.lamps.fixture.as_str());
+        light(s, p, "corridor", CORRIDORS, places.chain([lamps, (name.clone(), kind.mesh.as_str())]));
         uses(s, p, CORRIDORS, &format!("kinds.{name}.use"), &kind.uses, true);
     }
     let show = &s.presentation;
@@ -227,6 +247,18 @@ fn module(s: &Source, p: &mut Problems, name: &str, file: &str, field: String) {
         p.missing.insert(name.to_owned());
         p.add(file, field, format!("the kit has no module {name}"));
         p.missing_named += p.len() - before;
+    }
+}
+
+/// Whether blender/light.py has seen these modules at these places of the room.
+fn light<'a>(s: &Source, p: &mut Problems, room: &str, file: &str, places: impl Iterator<Item = (String, &'a str)>) {
+    let lit = s.light.rooms.get(room);
+    let seen = |place: &str, mesh: &str| lit.and_then(|r| r.get(place)).is_some_and(|l| l.mesh == mesh);
+    let dark: Vec<String> = places.filter(|(place, mesh)| !seen(place, mesh)).map(|(place, _)| place).collect();
+    if !dark.is_empty() {
+        let before = p.len();
+        p.add(file, "", format!("no light is baked for {}: scripts/build.ps1 -Light", dark.join(", ")));
+        p.dark += p.len() - before;
     }
 }
 

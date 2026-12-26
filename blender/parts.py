@@ -2,14 +2,14 @@
 import math
 
 import surfaces
-from shapes import lettering
+from shapes import Module, lettering
 
 BAY = 4.5
 STOREY = 3.6
 DEPTH = 7.5  # classroom side
 BACK = 10.0  # inner face of the corridor's outer wall
-# The engine takes the sun's shadow off whatever is within 0.34 m behind its cause, so a low sun
-# shines through the foot of thin walls. GAP: E-24
+# An older engine took the sun's shadow off whatever was within 0.34 m behind its cause (E-24, mended),
+# and a low sun shone through the foot of thinner walls.
 WALL = 0.18
 END = 0.28  # the walls at both ends of the building, which the evening sun meets squarely
 CEILING = 3.0
@@ -103,12 +103,31 @@ def loft(m, rings, key, sides=14, square=2.3, cap=None, within=()):
 
 
 def wall_clock(m, x, y, z, r=0.17):
-    """On a wall whose face looks east at `x`; it is half past four."""
-    m.rod((x, y, z), "x", 0.05, r, "steel.white", 20)
+    """On a wall whose face looks east at `x`; the game puts its hands on."""
+    m.rod((x, y, z), "x", 0.05, r, "steel.white", 20, caps=False)
     m.dial("clock", (x + 0.0525, y, z), r * 0.9, 20)
-    for degrees, long, thick in ((135, 0.075, 0.007), (180, 0.115, 0.005)):
-        a = math.radians(degrees)
-        m.prism_x(x + 0.055, (y, z), (y + long * math.sin(a), z + long * math.cos(a)), thick, "black")
+    # Only the edge of its front: the light of lamps on the rest would be that behind the dial.
+    turns = [(math.cos(math.tau * i / 20), math.sin(math.tau * i / 20)) for i in range(21)]
+    for (a, b), (c, d) in zip(turns, turns[1:]):
+        ring = [(a * r, b * r), (c * r, d * r), (c * r * 0.88, d * r * 0.88), (a * r * 0.88, b * r * 0.88)]
+        m._face("steel.white", [(x + 0.05, y + p, z + q) for p, q in ring], ring)
+    m.clocks.append(((x + 0.0525, y, z), (1, 0, 0), "clock"))
+
+
+def hand(name, long, thick, lift):
+    """Of a clock that looks south, at twelve o'clock; it turns about its origin."""
+    m = Module(name)
+    w, tail = thick / 2, long * 0.18
+    corners = [(-w, -tail), (w, -tail), (w * 0.6, long), (-w * 0.6, long)]
+    m._face("black", [(x, -lift, z) for x, z in corners], corners)
+    return m
+
+
+for _name, _long, _thick, _lift in (
+    ("clock.hour", 0.075, 0.009, 0.0025), ("clock.minute", 0.115, 0.006, 0.005),
+    ("roof.clock.hour", 0.3, 0.042, 0.0045), ("roof.clock.minute", 0.46, 0.028, 0.0085),
+):
+    MODULES[_name] = lambda a=(_name, _long, _thick, _lift): hand(*a)
 
 
 def blackboard(m, w, used):

@@ -1,5 +1,5 @@
 //! Puts modules that use the same pictures into one file. The engine shares pictures only within a
-//! file (GAP: E-07) and takes 128 files (GAP: E-27), so every module on its own would cost the
+//! file (GAP: E-07), so every module on its own would cost the
 //! graphics card several copies of the same plaster. An entity then draws its part of the file and
 //! hides the others.
 //!

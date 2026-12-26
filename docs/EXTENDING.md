@@ -6,7 +6,7 @@
 .\scripts\build.ps1
 ```
 
-缺少的門牌會自動用 Blender 補做。寫錯時不會輸出任何檔案,並列出**檔案、欄位、原因**,例如:
+缺少的門牌與夜間燈光會自動用 Blender 補做。寫錯時不會輸出任何檔案,並列出**檔案、欄位、原因**,例如:
 
 ```
 site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1F) 13: its last rooms would stand on nothing
@@ -58,9 +58,33 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 - 平開門(`swing`)的 `"both_ways": true`:永遠往使用者的反方向開。沒有寫的話只往 `degrees` 的方向開,有人擋住時會等他退開。
 - 模型名稱裡的 `{level}` 會換成樓層的數字。
 
+### 夜裡的燈光
+
+夜裡所有房間的光都是事先算好的圖(引擎的燈會穿牆,而且同時只能亮幾盞,見 `ENGINE-GAPS.md` E-02)。房間裡換成另一個模型、多放一樣東西時,`build.ps1` 會自己補算。只改了位置、燈的亮度,或同一個模型的樣子,它看不出來,要執行:
+
+```powershell
+.\scripts\build.ps1 -Light
+```
+
+只會重算有變動的房型,一種約 20 秒。每種房型算四種狀態:沒燈、走廊亮、自己亮、兩者都亮,所以每一間都能各自開關。同一種房型的每一間共用同一組圖(樓梯的最上層另有一組),旁邊固定假設是普通的小房間。
+
+模型上的每個面都要有自己的位置,由 `blender/layout.py` 自動安排;圖的大小在 `blender/kit.py` 的 `texels_of_light`。
+
+## 改時段
+
+`site/presentation.json` 的 `times` 是四個時段。`clock` 是校內時鐘的時刻,`sun` 是太陽或月亮(方位由北順時針、高度,單位度),`environment` 直接交給引擎。沒有 `daylight` 的時段就是夜晚。
+
+切換時一切在 3 秒內漸變,條件是四個時段的 `sky` 都用 `gradient`、`exposure` 都相同;引擎對其他設定會一次跳過去(E-29)。
+
+雲、日、月、星畫在 `site/campus.json` 的 `sky` 指定的穹頂上,由 `site/sky.wgsl` 依太陽的方向與顏色決定;拿掉 `sky` 就只剩漸層。
+
+## 掛一個時鐘
+
+在模型裡呼叫 `wall_clock(m, x, y, z)`(朝東的牆)。鐘面留在模型上,指針由建置工具另外放上去,會跟著時段轉。
+
 牆上要貼的紙、螢幕畫面、招牌都在圖集裡:`textures/src/` 的 `make.mjs`(教室)、`office.mjs`(行政)、`special.mjs`(特別教室)。加一塊之後跑 `node textures/src/make.mjs special`,模型裡用 `m.print(名稱, ...)` 貼上。
 
-只想換模型的樣子,改 `blender/` 裡同名的函式,或直接換掉 `content/campus/mesh` 的 GLB:所有同型房間會一起變。減面的做法見 [TRIANGLES.md](TRIANGLES.md)。
+只想換模型的樣子,改 `blender/` 裡同名的函式,或直接換掉 `content/campus/mesh` 的 GLB:所有同型房間會一起變。不過夜裡的燈光圖是照原本模型的第二組座標排的,直接換掉的 GLB 夜裡會有錯位的亮塊;要在夜裡也正確,就把模型做進 `blender/`。減面的做法見 [TRIANGLES.md](TRIANGLES.md)。
 
 ## 換海報、通知、板書、遠景
 

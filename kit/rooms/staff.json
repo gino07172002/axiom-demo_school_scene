@@ -11,7 +11,7 @@
   ],
   "lamps": {
     "fixture": "staff.lamps",
-    "light": { "at": [6.75, 2.9, -3.75], "size": [10.6, 5.0], "intensity": 3.0, "range": 8.5 }
+    "light": { "at": [6.75, 2.9, -3.75], "size": [10.6, 5.0], "intensity": 3.45, "range": 8.5 }
   },
   "daylight": { "at": [6.75, 1.72, -0.16], "size": [12.9, 1.7], "range": 10.5 },
   "sign": [0.3, 0, 0],

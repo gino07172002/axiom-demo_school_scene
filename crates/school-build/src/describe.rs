@@ -1,5 +1,5 @@
 //! The description files, as they are written by hand.
-use crate::check::{building_file, floor_file, room_file, Problems, CAMPUS, CORRIDORS, PRESENTATION, SOUNDS};
+use crate::check::{building_file, floor_file, room_file, Problems, CAMPUS, CORRIDORS, LIGHT, PRESENTATION, SOUNDS};
 use anyhow::{Context, Result};
 use school_schema::{Look, Pose, Shot, TimeOfDay, Use};
 use serde::{de::DeserializeOwned, Deserialize};
@@ -17,6 +17,8 @@ pub struct Campus {
     /// What only shows in the distance, beyond where anybody gets.
     #[serde(default)]
     pub backdrop: Vec<String>,
+    /// A dome for site/sky.wgsl; absent: only the sky of the time of day.
+    pub sky: Option<String>,
     pub buildings: Vec<Placed>,
 }
 
@@ -308,6 +310,36 @@ pub struct Module {
     pub min: [f32; 3],
     pub max: [f32; 3],
     pub colliders: Vec<Solid>,
+    /// Faces of clocks that still need hands.
+    #[serde(default)]
+    pub clocks: Vec<Dial>,
+}
+
+#[derive(Deserialize)]
+pub struct Dial {
+    pub at: [f32; 3],
+    pub yaw: f32,
+    /// The modules HANDS.hour and HANDS.minute.
+    pub hands: String,
+}
+
+/// content/campus/light.json, by blender/light.py: where the light of the lamps on each module is.
+#[derive(Deserialize, Default)]
+pub struct Baked {
+    pub maps: Vec<String>,
+    /// By kind of room, or "corridor", and by the place there: `parts/N`, `parts/N/far`, `facade/BAY`,
+    /// `sign`, `lamps`, the id of something to use, `roof` or `roof/ID`; in a corridor KIND, KIND/lamps,
+    /// KIND/ID and the ends of the building. With `/top` after it, that of the last storey of stairs.
+    pub rooms: BTreeMap<String, BTreeMap<String, Lit>>,
+}
+
+#[derive(Deserialize)]
+pub struct Lit {
+    /// The module that was there, as the description names it; for a sign only `sign`.
+    pub mesh: String,
+    pub map: String,
+    /// Only the night sky, the corridor's lamps, its own, both.
+    pub states: [[f32; 4]; 4],
 }
 
 #[derive(Deserialize)]
@@ -320,6 +352,7 @@ pub struct Solid {
 
 pub struct Source {
     pub kit: Kit,
+    pub light: Baked,
     pub campus: Campus,
     pub buildings: Vec<(Building, Vec<Floor>)>,
     pub rooms: BTreeMap<String, Room>,
@@ -382,6 +415,11 @@ impl Source {
         }
         Ok(Self {
             kit: read(&root.join("content/campus/modules.json"))?,
+            // Without it every room is reported as one without light.
+            light: match root.join(LIGHT) {
+                file if file.is_file() => read(&file)?,
+                _ => Baked::default(),
+            },
             corridors: read(&root.join(CORRIDORS))?,
             presentation: read(&root.join(PRESENTATION))?,
             sounds: read(&root.join(SOUNDS))?,

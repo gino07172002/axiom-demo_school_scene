@@ -13,6 +13,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.geometry import tessellate_polygon
 
+import layout
 from surfaces import SURFACES
 
 FACES = {
@@ -34,6 +35,8 @@ class Module:
         self.eyes = None
         self.hidden, self.unseen = 0, []
         self.shade = None
+        # Middles of clock faces, the way each looks, and the name of its hands.
+        self.clocks = []
 
     def _face(self, key, points, uvs, normals=None):
         """`normals`: one for every corner where the surface is round, or None."""
@@ -68,6 +71,7 @@ class Module:
         self.no += [turn(n) for n in part.no]
         self.mi += [self.keys.index(part.keys[i]) for i in part.mi]
         self.unseen += part.unseen
+        self.clocks += [(move(at), turn(facing), hands) for at, facing, hands in part.clocks]
 
     def box(self, x0, y0, z0, x1, y1, z1, key, skip="", solid=False, yaw=None, turn=False, shift=(0.0, 0.0), whole=False):
         """`skip`: faces nobody can see, `yaw`: (degrees, x, y) turn about a vertical line,
@@ -359,9 +363,11 @@ class Module:
         bpy.context.collection.objects.link(o)
         return o
 
-    def export(self, folder, occlusion=0, beside=()):
-        """`occlusion`: texels of a picture of how open each place is to the light around, 0 for
-        none; `beside`: modules and where they stand that keep light off as well."""
+    def export(self, folder, occlusion=0, beside=(), light=None):
+        """`occlusion`: for a picture of how open each place is to the light around, how many times
+        finer than `light`; 0 for none; `beside`: modules and where they stand that keep light off as well; `light`:
+        texels along the side of the picture that light.py makes of the light of lamps on it, 0 for
+        one on every face."""
         o = self.mesh()
         if self.shade:
             _contact(o, *self.shade)
@@ -371,12 +377,19 @@ class Module:
                 others.append(other.mesh())
                 others[-1].location = at
                 _unglaze(others[-1])
-            _occlusion(o, occlusion)
+            assert light, f"{self.name}: the picture lies on the coordinates of the one of light.py"
+            tiles = _occlusion(o, light, occlusion)
             for other in others:
                 bpy.data.objects.remove(other)
         # They kept light off while it was baked. KIT_KEEP_HIDDEN leaves them, for a comparison.
         if self.hidden and not os.environ.get("KIT_KEEP_HIDDEN"):
             _drop_unseen(o.data)
+        if light is not None:
+            if not occlusion:
+                light, tiles = layout.lay_out(o.data, light, self.name)
+            parts = os.path.join(os.path.dirname(folder), "light", "parts")
+            os.makedirs(parts, exist_ok=True)
+            np.save(os.path.join(parts, self.name + ".npy"), tiles)
         _only(o)
         bpy.ops.export_scene.gltf(
             filepath=os.path.join(folder, self.name + ".glb"),
@@ -395,6 +408,14 @@ class Module:
             "max": _round(hi[0], hi[2], -lo[1]),
             "colliders": self.colliders,
         }
+        if light is not None:
+            info["lit"] = light
+        if self.clocks:
+            # The hands are modules that look south, as (0, -1, 0) does.
+            info["clocks"] = [
+                {"at": _round(at[0], at[2], -at[1]), "yaw": round(math.degrees(math.atan2(facing[0], -facing[1])), 4), "hands": hands}
+                for at, facing, hands in self.clocks
+            ]
         bpy.data.objects.remove(o)
         return info
 
@@ -554,19 +575,21 @@ def _contact(o, x0, y0, x1, y1, z, texels, strength):
     bpy.ops.object.join()
 
 
-def _occlusion(o, texels):
-    """A second set of coordinates and a picture on it; the engine takes it off the light around."""
-    layer = o.data.uv_layers.new(name="open")
-    o.data.uv_layers.active = layer
-    _only(o)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=2.5 / texels, area_weight=0.0, scale_to_bounds=False)
-    bpy.ops.object.mode_set(mode="OBJECT")
+def _occlusion(o, side, times):
+    """A picture of side * times texels on the second coordinates; the engine takes it off the light
+    around. Returns the tiles of those coordinates."""
+    _, tiles = layout.lay_out(o.data, side, o.name)
+    uv = np.empty(len(o.data.loops) * 2)
+    o.data.uv_layers["open"].data.foreach_get("uv", uv)
+    wide = layout.spread(uv.reshape(-1, 2), tiles, layout.owners(tiles, side))
+    o.data.uv_layers.new(name="baker").data.foreach_set("uv", wide.ravel())
+    grey = _bake(o, "baker", side * times, 0.7, 16)
+    o.data.uv_layers.remove(o.data.uv_layers["baker"])
+    grey = layout.gather(layout.soften(grey, tiles * times, 3), tiles, side, times)
     # The materials of the kit are shared; those with this module's picture are its own.
     for slot in o.material_slots:
         slot.material = slot.material.copy()
-    image = _picture(o.name + ".open", 0.3 + 0.7 * _soft(_soft(_soft(_bake(o, "open", texels, 0.7, 16)))))
+    image = _picture(o.name + ".open", 0.3 + 0.7 * grey)
     group = bpy.data.node_groups.get("glTF Material Output")
     if not group:
         group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
@@ -581,6 +604,7 @@ def _occlusion(o, texels):
         tree.links.new(place.outputs[0], node.inputs[0])
         tree.links.new(node.outputs[0], split.inputs[0])
         tree.links.new(split.outputs[0], out.inputs[0])
+    return tiles
 
 
 def _round(*v):

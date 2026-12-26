@@ -25,6 +25,8 @@ PICTURES = {
     "roof-evening": ("shots/evening-roof-fence", 34),
     "stairs-noon": ("shots/noon-stairs-up", 34),
     "facade-night": ("shots/night-facade-south", 34),
+    "facade-odd": ("shots/admin-odd", 34),
+    "classroom-dark": ("shots/2-2-near", 34),
     "entrance-noon": ("shots/noon-entrance-front", 34),
     "lockers-evening": ("shots/evening-entrance-lockers", 34),
     "staff-noon": ("shots/noon-staff-near", 34),

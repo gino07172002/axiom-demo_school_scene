@@ -32,10 +32,11 @@ import wc  # noqa: E402,F401
 # through the windows: nobody sees the underside of a desk or the top of a lamp.
 EYES = ((0.08, -0.1, 0.85), (8.92, 10.0, 2.6))
 
-# Name of a module: texels of its picture of how open each place is, and what stands beside it.
+# Name of a module: how many times finer than that of light its picture of how open each place is
+# shall be, and what stands beside it.
 OCCLUSION = {
-    "classroom.shell": (512, [("facade.window", 0.0), ("facade.window", BAY)]),
-    "classroom.fit": (1024, [("classroom.shell", 0.0), ("facade.window", 0.0), ("facade.window", BAY)]),
+    "classroom.shell": (3, [("facade.window", 0.0), ("facade.window", BAY)]),
+    "classroom.fit": (5, [("classroom.shell", 0.0), ("facade.window", 0.0), ("facade.window", BAY)]),
 }
 
 
@@ -752,6 +753,8 @@ CLASSROOM_LAMPS = [(x, y) for x in (1.9, 4.5, 7.1) for y in (1.7, 4.0, 6.2)]
 CORRIDOR_LAMPS = [(BAY / 2, (DEPTH + BACK) / 2)]
 STAIR_LAMPS = [(BAY / 2, 6.3)]
 SMALL_LAMPS = [(BAY / 2, 1.9), (BAY / 2, 4.9)]
+# One on either side of the wall between the toilet and the kitchen.
+WIDE_LAMPS = [(1.35, 6.15), (3.55, 4.8)]
 HALL_LAMPS = [(BAY * (i + 0.5), y) for i in range(3) for y in (1.3, 3.3, 5.9)]
 STAFF_LAMPS = [(x, y) for x in (1.7, 3.1, 4.7, 6.3, 7.9, 9.5, 11.7) for y in (2.2, 4.6, 6.4)]
 for _name, _places, _axis, _z in (
@@ -759,6 +762,7 @@ for _name, _places, _axis, _z in (
     ("corridor.lamps", CORRIDOR_LAMPS, "x", CORRIDOR_CEILING),
     ("stair.lamps", STAIR_LAMPS, "x", CORRIDOR_CEILING),
     ("small.lamps", SMALL_LAMPS, "y", CEILING),
+    ("wide.lamps", WIDE_LAMPS, "y", CEILING),
     ("hall.lamps", HALL_LAMPS, "x", CEILING),
     ("staff.lamps", STAFF_LAMPS, "y", CEILING),
 ):
@@ -1021,6 +1025,27 @@ def drawn(m, place, corners, normals=None):
     m._face("far", corners, uvs, normals)
 
 
+@module("sky.dome")
+def sky_dome():
+    """What site/sky.wgsl paints clouds, sun and stars on; it goes along with the camera, almost as
+    far away as anything can be seen. A picture behind everything would be a blur. GAP: E-32"""
+    m = Module("sky.dome")
+    r, sides, rings = 388.0, 20, 7
+    low = math.radians(-4)
+
+    def at(i, k):
+        a, b = 2 * math.pi * i / sides, low + (math.pi / 2 - low) * k / rings
+        return (r * math.cos(a) * math.cos(b), r * math.sin(a) * math.cos(b), r * math.sin(b))
+
+    for k in range(rings):
+        for i in range(sides):
+            points = [at(i + 1, k), at(i, k), at(i, k + 1), at(i + 1, k + 1)]
+            if k == rings - 1:
+                points = points[:3]
+            m._face("paper", points, [(0, 0), (1, 0), (1, 1), (0, 1)][: len(points)])
+    return m
+
+
 @module("site.far")
 def site_far():
     """What shows above the wall around the plot: fields, houses, trees, and hills behind them.
@@ -1141,6 +1166,46 @@ def register_from_site(root, wanted):
         MODULES[name] = lambda n=name, p=path: poster(n, p)
 
 
+def texels_of_light(name):
+    """Along the side of the picture; 0: one for each face. Light changes slowly, but a floor should
+    have a texel every 20 cm."""
+    if name.endswith(".shell"):
+        return 192
+    if name.startswith(("door.", "wc.door.")):
+        return 32
+    if name.startswith(("facade.", "end.")):
+        return 64
+    return 0 if name.startswith(("sign.", "poster.", "stair.number.", "switch.")) or name.endswith(".lamps") else 128
+
+
+def lit_by_lamps(root):
+    """Beginnings of the names of the modules that get the light of lamps from a picture (light.py):
+    all that rooms and corridors consist of."""
+    found = {"sign.", "end."}
+
+    def of(room):
+        found.update(part[key] for part in room.get("parts", []) + room.get("use", []) for key in ("mesh", "far") if key in part)
+        found.update(room[key] for key in ("mesh", "facade") if key in room)
+        if "lamps" in room:
+            found.add(room["lamps"]["fixture"])
+        if "roof" in room:
+            of(room["roof"])
+
+    for path in glob.glob(os.path.join(root, "kit", "rooms", "*.json")):
+        with open(path, encoding="utf-8") as f:
+            of(json.load(f))
+    with open(os.path.join(root, "kit", "corridors.json"), encoding="utf-8") as f:
+        corridors = json.load(f)
+    for kind in [corridors, *corridors["kinds"].values()]:
+        of(kind)
+    return found
+
+
+def is_lit(name, lit):
+    # Those with {level} in their name are one for every storey.
+    return name in lit or any(name.startswith(n.split("{")[0]) for n in lit if n.endswith((".", "}")))
+
+
 def main():
     args = sys.argv[sys.argv.index("--") + 1 :]
     out, only = args[0], set(args[1:])
@@ -1149,7 +1214,9 @@ def main():
             only = set(f.read().split())
     started = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    register_from_site(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), only)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    register_from_site(root, only)
+    lit = lit_by_lamps(root)
     unknown = only - set(MODULES)
     assert not unknown, f"unknown modules {sorted(unknown)}"
     surfaces.build()
@@ -1164,7 +1231,7 @@ def main():
         if not only or name in only:
             texels, beside = OCCLUSION.get(name, (0, ()))
             m = build()
-            kept[name] = m.export(os.path.join(out, "mesh"), texels, [(MODULES[n](), (x, 0, 0)) for n, x in beside])
+            kept[name] = m.export(os.path.join(out, "mesh"), texels, [(MODULES[n](), (x, 0, 0)) for n, x in beside], texels_of_light(name) if is_lit(name, lit) else None)
             if m.hidden:
                 print(f"KIT {name}: {m.hidden} triangles nobody can see left out")
     kept = {k: kept[k] for k in sorted(kept) if k in MODULES or (only and k.startswith("sign."))}

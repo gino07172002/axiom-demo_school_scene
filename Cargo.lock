@@ -199,7 +199,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 [[package]]
 name = "axiom"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-animation",
@@ -214,7 +214,7 @@ dependencies = [
 [[package]]
 name = "axiom-action"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-combat",
@@ -227,7 +227,7 @@ dependencies = [
 [[package]]
 name = "axiom-animation"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-core",
@@ -242,7 +242,7 @@ dependencies = [
 [[package]]
 name = "axiom-combat"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-core",
@@ -254,7 +254,7 @@ dependencies = [
 [[package]]
 name = "axiom-core"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "glam",
@@ -267,7 +267,7 @@ dependencies = [
 [[package]]
 name = "axiom-devtools"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-animation",
@@ -283,7 +283,7 @@ dependencies = [
 [[package]]
 name = "axiom-fps"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-core",
@@ -295,7 +295,7 @@ dependencies = [
 [[package]]
 name = "axiom-official"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-plugin-action",
@@ -311,7 +311,7 @@ dependencies = [
 [[package]]
 name = "axiom-plugin-action"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-action",
@@ -327,7 +327,7 @@ dependencies = [
 [[package]]
 name = "axiom-plugin-combat"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-combat",
@@ -340,7 +340,7 @@ dependencies = [
 [[package]]
 name = "axiom-plugin-fps"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-core",
@@ -355,7 +355,7 @@ dependencies = [
 [[package]]
 name = "axiom-plugin-rhythm"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-animation",
@@ -368,7 +368,7 @@ dependencies = [
 [[package]]
 name = "axiom-plugin-rts"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-combat",
@@ -383,7 +383,7 @@ dependencies = [
 [[package]]
 name = "axiom-plugin-showcase"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-core",
@@ -396,7 +396,7 @@ dependencies = [
 [[package]]
 name = "axiom-plugin-stats"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-core",
@@ -407,7 +407,7 @@ dependencies = [
 [[package]]
 name = "axiom-rts"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-combat",
@@ -420,14 +420,13 @@ dependencies = [
 [[package]]
 name = "axiom-runtime"
 version = "0.4.0"
-source = "git+https://github.com/gino07172002/axiom-game-engine?rev=911b8da#911b8da33c8c5cdbcf47333652db90c952a9298d"
+source = "git+https://github.com/gino07172002/axiom-game-engine?rev=bc520a9#bc520a9f34b04719af240b6ef8cc26f56c314cef"
 dependencies = [
  "anyhow",
  "axiom-animation",
  "axiom-core",
  "axiom-ui",
  "axiom-ui-axiom-adapter",
- "axiom-ui-core",
  "bytemuck",
  "egui",
  "egui-wgpu",
@@ -452,7 +451,7 @@ dependencies = [
 [[package]]
 name = "axiom-ui"
 version = "0.1.0"
-source = "git+https://github.com/gino07172002/Axiom_UI?rev=2fc6ae9ffc89c322f2dec87b3820402bd0edebea#2fc6ae9ffc89c322f2dec87b3820402bd0edebea"
+source = "git+https://github.com/gino07172002/Axiom_UI?rev=e2b175ead24840321d904d109789fcb0eb6c9a03#e2b175ead24840321d904d109789fcb0eb6c9a03"
 dependencies = [
  "anyhow",
  "axiom-ui-authoring",
@@ -467,7 +466,7 @@ dependencies = [
 [[package]]
 name = "axiom-ui-authoring"
 version = "0.1.0"
-source = "git+https://github.com/gino07172002/Axiom_UI?rev=2fc6ae9ffc89c322f2dec87b3820402bd0edebea#2fc6ae9ffc89c322f2dec87b3820402bd0edebea"
+source = "git+https://github.com/gino07172002/Axiom_UI?rev=e2b175ead24840321d904d109789fcb0eb6c9a03#e2b175ead24840321d904d109789fcb0eb6c9a03"
 dependencies = [
  "axiom-ui-core",
  "indexmap",
@@ -480,7 +479,7 @@ dependencies = [
 [[package]]
 name = "axiom-ui-axiom-adapter"
 version = "0.1.0"
-source = "git+https://github.com/gino07172002/Axiom_UI?rev=2fc6ae9ffc89c322f2dec87b3820402bd0edebea#2fc6ae9ffc89c322f2dec87b3820402bd0edebea"
+source = "git+https://github.com/gino07172002/Axiom_UI?rev=e2b175ead24840321d904d109789fcb0eb6c9a03#e2b175ead24840321d904d109789fcb0eb6c9a03"
 dependencies = [
  "axiom-ui-authoring",
  "axiom-ui-core",
@@ -494,7 +493,7 @@ dependencies = [
 [[package]]
 name = "axiom-ui-core"
 version = "0.1.0"
-source = "git+https://github.com/gino07172002/Axiom_UI?rev=2fc6ae9ffc89c322f2dec87b3820402bd0edebea#2fc6ae9ffc89c322f2dec87b3820402bd0edebea"
+source = "git+https://github.com/gino07172002/Axiom_UI?rev=e2b175ead24840321d904d109789fcb0eb6c9a03#e2b175ead24840321d904d109789fcb0eb6c9a03"
 dependencies = [
  "bitflags 2.13.2",
  "glam",
@@ -510,7 +509,7 @@ dependencies = [
 [[package]]
 name = "axiom-ui-render"
 version = "0.1.0"
-source = "git+https://github.com/gino07172002/Axiom_UI?rev=2fc6ae9ffc89c322f2dec87b3820402bd0edebea#2fc6ae9ffc89c322f2dec87b3820402bd0edebea"
+source = "git+https://github.com/gino07172002/Axiom_UI?rev=e2b175ead24840321d904d109789fcb0eb6c9a03#e2b175ead24840321d904d109789fcb0eb6c9a03"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -534,7 +533,7 @@ dependencies = [
 [[package]]
 name = "axiom-ui-widgets"
 version = "0.1.0"
-source = "git+https://github.com/gino07172002/Axiom_UI?rev=2fc6ae9ffc89c322f2dec87b3820402bd0edebea#2fc6ae9ffc89c322f2dec87b3820402bd0edebea"
+source = "git+https://github.com/gino07172002/Axiom_UI?rev=e2b175ead24840321d904d109789fcb0eb6c9a03#e2b175ead24840321d904d109789fcb0eb6c9a03"
 dependencies = [
  "axiom-ui-authoring",
  "axiom-ui-core",

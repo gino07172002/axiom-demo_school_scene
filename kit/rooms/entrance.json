@@ -9,7 +9,7 @@
   ],
   "lamps": {
     "fixture": "hall.lamps",
-    "light": { "at": [6.75, 2.9, -3.6], "size": [10.2, 4.6], "intensity": 3.0, "range": 8.0 }
+    "light": { "at": [6.75, 2.9, -3.6], "size": [10.2, 4.6], "intensity": 3.45, "range": 8.0 }
   },
   "daylight": { "at": [6.75, 1.4, -0.16], "size": [12.6, 2.2], "range": 9 },
   "sign": [0.3, 0, 0],

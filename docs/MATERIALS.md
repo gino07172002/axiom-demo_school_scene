@@ -6,18 +6,18 @@
 
 | 材質 | 底色 | 法線 | 粗糙度/金屬度 | 遮蔽 | 用在 | 沒有貼圖的理由 |
 |---|---|---|---|---|---|---|
-| `alu` | 128×128 | 128×128 | 128×128 | 1024×1024、512×512 | art.fit、classroom.fit、classroom.shell 等 49 個 |  |
+| `alu` | 128×128 | 128×128 | 128×128 | 640×640、576×576 | art.fit、classroom.fit、classroom.shell 等 49 個 |  |
 | `asphalt` | 512×512 | 512×512 | 512×512 | — | site.ground |  |
 | `bark` | 128×128 | 128×128 | 128×128 | — | site.court |  |
-| `bin.blue` | 128×128 | 128×128 | 128×128 | 1024×1024 | classroom.desks、classroom.fit、computer.fit 等 15 個 |  |
-| `black` | 128×128 | 128×128 | 128×128 | 1024×1024 | art.fit、classroom.desks.far、classroom.desks 等 27 個 |  |
-| `board` | 1024×320 | 256×256 | 256×256 | 1024×1024 | classroom.fit |  |
+| `bin.blue` | 128×128 | 128×128 | 128×128 | 640×640 | classroom.desks、classroom.fit、computer.fit 等 15 個 |  |
+| `black` | 128×128 | 128×128 | 128×128 | 640×640 | art.fit、classroom.desks.far、classroom.desks 等 30 個 |  |
+| `board` | 1024×320 | 256×256 | 256×256 | 640×640 | classroom.fit |  |
 | `bone` | 64×64 | 64×64 | 64×64 | — | prep.fit |  |
 | `brass` | 64×64 | 64×64 | 64×64 | — | door.wood、entrance.fit、instruments.fit 等 11 個 |  |
 | `cardboard` | 256×256 | 256×256 | 256×256 | — | council.fit、entrance.fit、prep.fit 等 5 個 |  |
 | `carpet` | 512×512 | 512×512 | 512×512 | — | principal.shell |  |
 | `carpet.grey` | 512×512 | 512×512 | 512×512 | — | felt2.shell、felt3.shell、music.fit 等 4 個 |  |
-| `ceiling.board` | 512×512 | 512×512 | 512×512 | 512×512 | classroom.shell、corridor.basin、corridor.exit 等 18 個 |  |
+| `ceiling.board` | 512×512 | 512×512 | 512×512 | 576×576 | classroom.shell、corridor.basin、corridor.exit 等 18 個 |  |
 | `cement` | 512×512 | 512×512 | 512×512 | — | base.bay、base.east、base.west 等 13 個 |  |
 | `ceramic` | 128×128 | 128×128 | 128×128 | — | computer.fit、corridor.hydrant、council.fit 等 18 個 |  |
 | `ceramic.deep` | 64×64 | 64×64 | 64×64 | — | health.fit、wc.men、wc.shell 等 5 個 |  |
@@ -27,13 +27,13 @@
 | `classroom.desks.contact` | 1024×1024 | — | — | — | classroom.desks | 接觸陰影片,只有透明度 |
 | `classroom.desks.far.contact` | 1024×1024 | — | — | — | classroom.desks.far | 接觸陰影片,只有透明度 |
 | `classroom.fit.contact` | 512×512 | — | — | — | classroom.fit | 接觸陰影片,只有透明度 |
-| `cloth.grey` | 256×256 | 256×256 | 256×256 | 1024×1024 | classroom.desks、classroom.fit、computer.fit 等 18 個 |  |
-| `cloth.navy` | 256×256 | 256×256 | 256×256 | 1024×1024 | art.fit、classroom.desks.far、classroom.desks 等 17 個 |  |
-| `cloth.red` | 256×256 | 256×256 | 256×256 | 1024×1024 | classroom.desks、classroom.fit、council.fit 等 5 個 |  |
+| `cloth.grey` | 256×256 | 256×256 | 256×256 | 640×640 | classroom.desks、classroom.fit、computer.fit 等 18 個 |  |
+| `cloth.navy` | 256×256 | 256×256 | 256×256 | 640×640 | art.fit、classroom.desks.far、classroom.desks 等 17 個 |  |
+| `cloth.red` | 256×256 | 256×256 | 256×256 | 640×640 | classroom.desks、classroom.fit、council.fit 等 5 個 |  |
 | `cloth.white` | 128×128 | 128×128 | 128×128 | — | computer.fit、film.fit、health.fit 等 5 個 |  |
 | `computer.fit.contact` | 1024×1024 | — | — | — | computer.fit | 接觸陰影片,只有透明度 |
 | `council.fit.contact` | 512×512 | — | — | — | council.fit | 接觸陰影片,只有透明度 |
-| `curtain` | 512×512 | 512×512 | 512×512 | 1024×1024 | art.fit、classroom.fit、felt2.shell 等 10 個 |  |
+| `curtain` | 512×512 | 512×512 | 512×512 | 640×640 | art.fit、classroom.fit、felt2.shell 等 10 個 |  |
 | `curtain.black` | 128×128 | 128×128 | 128×128 | — | prep.fit、science.fit |  |
 | `curtain.gold` | 256×256 | 256×256 | 256×256 | — | music.fit、principal.shell |  |
 | `curtain.pale` | 128×128 | 128×128 | 128×128 | — | health.fit |  |
@@ -45,12 +45,12 @@
 | `far.field` | — | — | — | — | site.far | 圍牆外的遠景,看不出起伏 |
 | `far.hill` | 256×256 | 256×256 | 256×256 | — | site.far | 圍牆外的遠景,看不出起伏 |
 | `far.hill.b` | 256×256 | 256×256 | 256×256 | — | site.far | 圍牆外的遠景,看不出起伏 |
-| `felt` | 512×512 | 512×512 | 512×512 | 1024×1024 | art.fit、classroom.fit、computer.fit 等 13 個 |  |
+| `felt` | 512×512 | 512×512 | 512×512 | 640×640 | art.fit、classroom.fit、computer.fit 等 13 個 |  |
 | `film.fit.contact` | 1024×1024 | — | — | — | film.fit | 接觸陰影片,只有透明度 |
 | `flag` | 128×128 | 128×128 | 128×128 | — | principal.fit |  |
 | `floor.pale` | 1024×1024 | 1024×1024 | 1024×1024 | — | music.fit、wood3.shell |  |
 | `floor.vinyl` | 512×512 | 512×512 | 512×512 | — | corridor.basin、corridor.exit、corridor.hydrant 等 12 個 |  |
-| `floor.wood` | 1024×1024 | 1024×1024 | 1024×1024 | 1024×1024、512×512 | classroom.fit、classroom.shell |  |
+| `floor.wood` | 1024×1024 | 1024×1024 | 1024×1024 | 640×640、576×576 | classroom.fit、classroom.shell |  |
 | `glass` | — | — | — | — | classroom.shell、corridor.basin、corridor.exit 等 27 個 | 透明,純色 |
 | `glass.frost` | — | — | — | — | entrance.fit、facade.wc、health.shell 等 4 個 | 透明,純色 |
 | `glass.sky` | — | — | — | — | corridor.basin、corridor.exit、corridor.hydrant 等 7 個 | 透明,純色 |
@@ -137,21 +137,21 @@
 | `office` | 1024×1024 | 256×256 | 256×256 | — | computer.fit、entrance.fit、film.fit 等 15 個 |  |
 | `office.fit.contact` | 512×512 | — | — | — | office.fit | 接觸陰影片,只有透明度 |
 | `paint.door` | 128×128 | 128×128 | 128×128 | — | art.fit、door.slide、instruments.fit 等 4 個 |  |
-| `paint.green` | 128×128 | 128×128 | 128×128 | 1024×1024 | classroom.fit、council.fit、health.fit 等 12 個 |  |
+| `paint.green` | 128×128 | 128×128 | 128×128 | 640×640 | classroom.fit、council.fit、health.fit 等 12 個 |  |
 | `panel.cloth` | 256×256 | 256×256 | 256×256 | — | film.fit |  |
 | `panel.holes` | 512×512 | 512×512 | 512×512 | — | music.fit、radio.fit |  |
 | `panel.men` | 128×128 | 128×128 | 128×128 | — | wc.door.men、wc.men |  |
 | `panel.women` | 128×128 | 128×128 | 128×128 | — | door.wide、wc.door.women、wc.women |  |
-| `paper` | 128×128 | 128×128 | 128×128 | 1024×1024 | art.fit、classroom.desks.far、classroom.desks 等 27 個 |  |
-| `plaster` | 512×512 | 512×512 | 512×512 | 512×512 | art.fit、classroom.shell、corridor.basin 等 28 個 |  |
+| `paper` | 128×128 | 128×128 | 128×128 | 640×640 | art.fit、classroom.desks.far、classroom.desks 等 28 個 |  |
+| `plaster` | 512×512 | 512×512 | 512×512 | 576×576 | art.fit、classroom.shell、corridor.basin 等 28 個 |  |
 | `poster.festival` | 512×768 | 256×256 | 256×256 | — | poster.festival |  |
 | `prep.fit.contact` | 512×512 | — | — | — | prep.fit | 接觸陰影片,只有透明度 |
 | `principal.fit.contact` | 512×512 | — | — | — | principal.fit | 接觸陰影片,只有透明度 |
-| `prints` | 1024×1024 | 256×256 | 256×256 | 1024×1024 | art.fit、classroom.desks.far、classroom.desks 等 25 個 |  |
+| `prints` | 1024×1024 | 256×256 | 256×256 | 640×640 | art.fit、classroom.desks.far、classroom.desks 等 25 個 |  |
 | `quilt.blue` | 128×128 | 128×128 | 128×128 | — | health.fit、kitchen.fit、wide.fit |  |
 | `quilt.pink` | 128×128 | 128×128 | 128×128 | — | health.fit、kitchen.fit |  |
 | `radio.fit.contact` | 512×512 | — | — | — | radio.fit | 接觸陰影片,只有透明度 |
-| `red` | 128×128 | 128×128 | 128×128 | 1024×1024 | art.fit、classroom.fit、computer.fit 等 20 個 |  |
+| `red` | 128×128 | 128×128 | 128×128 | 640×640 | art.fit、classroom.fit、computer.fit 等 20 個 |  |
 | `rock` | 256×256 | 256×256 | 256×256 | — | site.court |  |
 | `roof.coat` | 512×512 | 512×512 | 512×512 | — | roof.bay、roof.house |  |
 | `rubber` | 128×128 | 128×128 | 128×128 | — | corridor.basin、corridor.exit、corridor.hydrant 等 14 個 |  |
@@ -162,11 +162,11 @@
 | `special` | 1024×1024 | 256×256 | 256×256 | — | art.fit、computer.fit、film.fit 等 10 個 |  |
 | `staff.fit.contact` | 1024×1024 | — | — | — | staff.fit | 接觸陰影片,只有透明度 |
 | `stain` | 256×256 | — | — | — | corridor.basin、corridor.hydrant、corridor.window 等 9 個 | 雨痕,疊在牆面上,只有透明度 |
-| `steel` | 128×128 | 128×128 | 128×128 | 1024×1024 | art.fit、art.tables、classroom.desks.far 等 42 個 |  |
+| `steel` | 128×128 | 128×128 | 128×128 | 640×640 | art.fit、art.tables、classroom.desks.far 等 42 個 |  |
 | `steel.capped` | 128×128 | 128×128 | 128×128 | — | classroom.desks |  |
 | `steel.desk` | 128×128 | 128×128 | 128×128 | — | computer.fit、health.fit、music.fit 等 9 個 |  |
 | `steel.tray` | 256×256 | 256×256 | 256×256 | — | classroom.desks.far、classroom.desks |  |
-| `steel.white` | 128×128 | 128×128 | 128×128 | 1024×1024 | art.fit、classroom.fit、classroom.lamps 等 57 個 |  |
+| `steel.white` | 128×128 | 128×128 | 128×128 | 640×640 | art.fit、classroom.fit、classroom.lamps 等 58 個 |  |
 | `stone` | 256×256 | 256×256 | 256×256 | — | wc.men、wc.women |  |
 | `store.fit.contact` | 512×512 | — | — | — | store.fit | 接觸陰影片,只有透明度 |
 | `tank` | 256×256 | 256×256 | 256×256 | — | roof.tank |  |
@@ -175,17 +175,17 @@
 | `tile.porch` | 512×512 | 512×512 | 512×512 | — | entrance.shell、facade.entrance |  |
 | `tile.sage` | 512×512 | 512×512 | 512×512 | — | wide.shell |  |
 | `tile.wall` | 512×512 | 512×512 | 512×512 | — | corridor.basin、facade.wc、health.fit 等 6 個 |  |
-| `tube.off` | — | — | — | — | classroom.lamps、corridor.lamps、hall.lamps 等 6 個 | 燈管,自發光或純色 |
-| `tube.on` | — | — | — | — | classroom.lamps.lit、corridor.lamps.lit、hall.lamps.lit 等 6 個 | 燈管,自發光或純色 |
+| `tube.off` | — | — | — | — | classroom.lamps、corridor.lamps、hall.lamps 等 7 個 | 燈管,自發光或純色 |
+| `tube.on` | — | — | — | — | classroom.lamps.lit、corridor.lamps.lit、hall.lamps.lit 等 7 個 | 燈管,自發光或純色 |
 | `twigs` | 256×256 | — | — | — | site.court | 鏤空的葉片,起伏由每片的法線帶 |
-| `wainscot` | 512×512 | 512×512 | 512×512 | 512×512 | art.fit、classroom.shell、corridor.basin 等 19 個 |  |
+| `wainscot` | 512×512 | 512×512 | 512×512 | 576×576 | art.fit、classroom.shell、corridor.basin 等 19 個 |  |
 | `water` | 64×64 | 64×64 | 64×64 | — | wc.men、wc.women、wide.fit |  |
 | `wc.men.contact` | 512×512 | — | — | — | wc.men | 接觸陰影片,只有透明度 |
 | `wc.women.contact` | 512×512 | — | — | — | wc.women | 接觸陰影片,只有透明度 |
 | `wide.fit.contact` | 512×512 | — | — | — | wide.fit | 接觸陰影片,只有透明度 |
 | `wire` | 32×32 | — | — | — | roof.fence.end、roof.fence、roof.fence.side | 圍網,只有透明度 |
 | `wire.far` | 16×16 | — | — | — | roof.fence.end.far、roof.fence.far、roof.fence.side.far | 圍網,只有透明度 |
-| `wood` | 512×512 | 512×512 | 512×512 | 1024×1024、512×512 | art.fit、art.tables、classroom.fit 等 31 個 |  |
-| `wood.dark` | 512×512 | 512×512 | 512×512 | 1024×1024、512×512 | art.fit、classroom.fit、classroom.shell 等 20 個 |  |
+| `wood` | 512×512 | 512×512 | 512×512 | 640×640、576×576 | art.fit、art.tables、classroom.fit 等 31 個 |  |
+| `wood.dark` | 512×512 | 512×512 | 512×512 | 640×640、576×576 | art.fit、classroom.fit、classroom.shell 等 20 個 |  |
 | `wood.red` | 512×512 | 512×512 | 512×512 | — | door.wood、entrance.fit、health.fit 等 11 個 |  |
 | `worktop` | 128×128 | 128×128 | 128×128 | — | prep.fit、science.fit |  |

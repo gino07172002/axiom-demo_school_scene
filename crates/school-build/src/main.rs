@@ -6,7 +6,8 @@
 //!
 //! Exits with 1 and writes nothing when something is wrong with the descriptions; with 3 when all
 //! that is wrong are modules the kit does not have, which are then named on standard output for
-//! scripts/build.ps1 to make.
+//! scripts/build.ps1 to make, or those and light of the lamps that is not baked; with 4 when it is
+//! only that light.
 mod bundle;
 mod check;
 mod compose;
@@ -24,19 +25,34 @@ fn main() -> Result<()> {
     let mut problems = check::Problems::default();
     let source = describe::Source::load(&root, &mut problems)?;
     check::descriptions(&source, &mut problems);
-    if !problems.missing.is_empty() && problems.len() == problems.missing_named {
+    if !problems.missing.is_empty() && problems.len() == problems.missing_named + problems.dark {
         println!("{}", problems.missing.iter().map(String::as_str).collect::<Vec<_>>().join(","));
         eprint!("{problems}");
         std::process::exit(3);
     }
-    refuse(&problems);
+    // Light takes a while to bake: whatever else is wrong is said first.
+    if problems.len() > problems.dark {
+        refuse(&problems);
+    }
     let mut built = compose::compose(&source, &mut problems)?;
-    refuse(&problems);
+    if problems.len() > problems.dark {
+        refuse(&problems);
+    }
+    if problems.dark > 0 {
+        eprint!("{problems}");
+        std::process::exit(4);
+    }
     let bundles = bundle::plan(&source.kit, &built, &pack)?;
     let report = report::report(&source, &built, &bundles, &mut problems)?;
     refuse(&problems);
     bundle::write(&bundles, &source.kit, &mut built.world, &pack)?;
     copy_audio(&source, &root, &pack)?;
+    if source.campus.sky.is_some() {
+        std::fs::create_dir_all(pack.join("sky"))?;
+        for (from, to) in [("site/sky.wgsl", compose::SKY_SHADER), ("textures/sky.png", compose::SKY_PICTURE)] {
+            std::fs::copy(root.join(from), pack.join(to)).with_context(|| format!("copy {from}"))?;
+        }
+    }
     let write = |name: &str, value: &serde_json::Value| -> Result<()> {
         let path = pack.join(name);
         let mut text = serde_json::to_string_pretty(&shortest(value))?;

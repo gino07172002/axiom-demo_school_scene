@@ -8,7 +8,7 @@
   ],
   "lamps": {
     "fixture": "small.lamps",
-    "light": { "at": [2.25, 2.9, -3.5], "size": [0.4, 4.4], "intensity": 3.0, "range": 7.5 }
+    "light": { "at": [2.25, 2.9, -3.5], "size": [0.4, 4.4], "intensity": 3.45, "range": 7.5 }
   },
   "daylight": { "at": [2.25, 2.08, -0.16], "size": [3.0, 1.0], "range": 8 },
   "sign": [0.1, 0, 0],

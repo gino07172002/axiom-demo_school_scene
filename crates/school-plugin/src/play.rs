@@ -12,9 +12,9 @@ use axiom_runtime::{
 };
 use glam::{Mat4, Quat, Vec3};
 use rapier3d::prelude::ColliderHandle;
-use school_schema::{distance, Interact, Site, Use, CAMERA, INTERACT, PROBE, SITE, STEPS, SUN};
+use school_schema::{distance, Interact, Site, Sky, TimeOfDay, Use, CAMERA, INTERACT, PROBE, SITE, SKY, STEPS, SUN};
 use serde_json::{json, Value};
-use std::{any::Any, collections::{BTreeMap, HashMap}};
+use std::{any::Any, collections::{BTreeMap, HashMap}, sync::Arc};
 
 const REACH: f32 = 2.2;
 /// Seconds of a tour shot that are spent fading in and, again, fading out.
@@ -23,8 +23,8 @@ const FADE: f32 = 0.7;
 const ROOM_SHADOW: f32 = 13.0;
 /// The same elsewhere. The world has a larger one, by which the engine leaves out what casts a shadow.
 const SHADOW: f32 = 26.0;
-/// How long the environment takes to change to another time of day.
-const DUSK: f32 = 2.0;
+/// How long it takes to change to another time of day.
+const DUSK: f32 = 3.0;
 /// While the light outside changes, the probes are baked this often, in seconds.
 const REBAKE: f32 = 0.5;
 
@@ -92,6 +92,65 @@ pub enum Quality {
     Low,
 }
 
+/// What changes little by little from one time of day to another; the environment does in the engine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Outside {
+    /// Degrees: where the light comes from, clockwise from north, and how high.
+    azimuth: f32,
+    altitude: f32,
+    color: Vec3,
+    intensity: f32,
+    sky_color: Vec3,
+    sky: f32,
+    /// Minutes since twelve.
+    clock: f32,
+}
+
+impl Outside {
+    fn of(time: &TimeOfDay) -> Self {
+        let sky = time.daylight.unwrap_or(Sky { color: [1.0; 3], intensity: 0.0 });
+        Self {
+            azimuth: time.sun.azimuth,
+            altitude: time.sun.altitude,
+            color: time.sun.color.into(),
+            intensity: time.sun.intensity,
+            sky_color: sky.color.into(),
+            sky: sky.intensity,
+            clock: (time.clock[0] % 12 * 60 + time.clock[1]) as f32,
+        }
+    }
+
+    /// `t` 0..1. By day the sun moves; to and from the night (`other_body`) one light sets and the
+    /// other one rises, for the moon is no sun that went elsewhere.
+    fn towards(self, to: Self, t: f32, other_body: bool) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        let clock = self.clock + (to.clock - self.clock).rem_euclid(720.0) * t;
+        let common = Self { sky_color: self.sky_color.lerp(to.sky_color, t), sky: mix(self.sky, to.sky), clock, ..self };
+        if other_body {
+            let (body, share) = if t < 0.5 { (self, 1.0 - 2.0 * t) } else { (to, 2.0 * t - 1.0) };
+            let (azimuth, altitude) = (body.azimuth, (body.altitude * (0.4 + 0.6 * share)).max(2.0));
+            return Self { azimuth, altitude, color: body.color, intensity: body.intensity * share, ..common };
+        }
+        let turn = (to.azimuth - self.azimuth + 180.0).rem_euclid(360.0) - 180.0;
+        Self {
+            azimuth: self.azimuth + turn * t,
+            altitude: mix(self.altitude, to.altitude),
+            color: self.color.lerp(to.color, t),
+            intensity: mix(self.intensity, to.intensity),
+            ..common
+        }
+    }
+}
+
+/// On the way to another time of day.
+struct Change {
+    from: Outside,
+    /// From or to the night.
+    other_body: bool,
+    age: f32,
+    seconds: f32,
+}
+
 pub struct Play {
     pub site: Site,
     pub mode: Mode,
@@ -108,12 +167,17 @@ pub struct Play {
     sun_slot: usize,
     camera_slot: usize,
     probe_slot: usize,
+    sky_slot: Option<usize>,
     probes: Probes,
     /// The box around each entity's mesh, in the entity's space.
     bounds: HashMap<String, [Vec3; 2]>,
     held: BTreeMap<&'static str, bool>,
-    /// Seconds for which the light outside still changes, and the probes with it.
-    rebake: Option<f32>,
+    outside: Outside,
+    change: Option<Change>,
+    /// The time of day whose lamps burn; it becomes `time` in the course of a change.
+    lit_time: usize,
+    /// By entity, the index in `site.baked` and the lamp groups there: its own and the corridor's.
+    baked: HashMap<String, (usize, Option<usize>, usize)>,
 }
 
 impl Play {
@@ -166,6 +230,15 @@ impl Play {
                 bounds.insert(entity.id.clone(), b.map(Vec3::from));
             }
         }
+        let group = |id: &str| site.lamps.iter().position(|g| g.id == id).with_context(|| format!("no lamps {id}"));
+        let mut baked = HashMap::new();
+        for (i, b) in site.baked.iter().enumerate() {
+            let own = b.own.as_deref().map(group).transpose()?;
+            baked.insert(b.entity.clone(), (i, own, group(&b.corridor)?));
+        }
+        for id in site.clocks.iter().flat_map(|c| [&c.hour, &c.minute]) {
+            slot(id)?;
+        }
         let mut play = Self {
             lamps: vec![false; site.lamps.len()],
             mode: Mode::Title,
@@ -179,47 +252,93 @@ impl Play {
             sun_slot,
             camera_slot,
             probe_slot,
+            sky_slot: state.compiled.indices.get(SKY).copied(),
             probes: Probes::new(),
             bounds,
             held: BTreeMap::new(),
-            rebake: None,
+            outside: Outside::of(&site.times[0]),
+            change: None,
+            lit_time: 0,
+            baked,
             site,
         };
-        play.apply_time(state)?;
+        play.lamps.fill(play.site.times[0].lamps);
+        play.apply_outside(state)?;
         play.apply_lamps(state)?;
         set_enabled(state, PROBE, false)?;
         Ok(play)
     }
 
-    /// The sun and the lamps of the current time of day; the environment is an engine action.
-    fn apply_time(&mut self, state: &mut RuntimeState) -> Result<()> {
-        let time = &self.site.times[self.time];
+    /// The sun, the light in the windows and the clocks.
+    fn apply_outside(&self, state: &mut RuntimeState) -> Result<()> {
+        let now = &self.outside;
         // Light shines along the entity's -z.
-        let turn = Quat::from_rotation_y(-(time.sun.azimuth + 180.0).to_radians())
-            * Quat::from_rotation_x(-time.sun.altitude.to_radians());
+        let turn = Quat::from_rotation_y(-(now.azimuth + 180.0).to_radians())
+            * Quat::from_rotation_x(-now.altitude.to_radians());
         let transform = state.transforms[self.sun_slot].as_mut();
         transform.context("the sun needs core.transform")?.rotation = turn.to_array();
         let light = state.compiled.entities[self.sun_slot].light.as_mut();
         let light = light.context("the sun needs render.light")?;
-        (light.color, light.intensity) = (time.sun.color, time.sun.intensity);
-        if let Some(sky) = time.daylight {
-            for window in &self.site.daylights {
-                let light = state.compiled.entities[state.compiled.indices[&window.light]].light.as_mut();
-                let light = light.with_context(|| format!("{} needs render.light", window.light))?;
-                (light.color, light.intensity) = (sky.color, sky.intensity);
+        (light.color, light.intensity) = (now.color.to_array(), now.intensity);
+        for window in &self.site.daylights {
+            let light = state.compiled.entities[state.compiled.indices[&window.light]].light.as_mut();
+            let light = light.with_context(|| format!("{} needs render.light", window.light))?;
+            (light.color, light.intensity) = (now.sky_color.to_array(), now.sky);
+        }
+        for clock in &self.site.clocks {
+            for (id, minutes) in [(&clock.hour, 720.0), (&clock.minute, 60.0)] {
+                let slot = state.compiled.indices[id];
+                let still = state.compiled.entities[slot].transform.as_ref().context("a clock needs core.transform")?;
+                let turned = Quat::from_array(still.rotation) * Quat::from_rotation_z(-std::f32::consts::TAU * now.clock / minutes);
+                state.transforms[slot].as_mut().context("a clock needs core.transform")?.rotation = turned.to_array();
             }
         }
-        self.lamps.fill(time.lamps);
         Ok(())
     }
 
+    /// Whether rooms have the light of `site.baked`.
+    fn night(&self) -> bool {
+        self.site.times[self.lit_time].daylight.is_none()
+    }
+
     fn set_time(&mut self, state: &mut RuntimeState, index: usize, seconds: f32) -> Result<()> {
+        let other_body = self.night() != self.site.times[index].daylight.is_none();
         self.time = index;
-        self.apply_time(state)?;
         self.apply_environment(state, seconds)?;
-        self.rebake = Some(seconds.max(0.1));
-        self.probes.renew();
+        self.change = Some(Change { from: self.outside, other_body, age: 0.0, seconds });
+        if seconds == 0.0 {
+            self.go_on(state, 0.0)?;
+        }
         self.apply_lamps(state)
+    }
+
+    /// The change to another time of day.
+    fn go_on(&mut self, state: &mut RuntimeState, seconds: f32) -> Result<()> {
+        let Some(change) = &mut self.change else { return Ok(()) };
+        let before = (change.age / REBAKE) as u32;
+        change.age += seconds;
+        let t = if change.age < change.seconds { change.age / change.seconds } else { 1.0 };
+        let eased = t * t * (3.0 - 2.0 * t);
+        let time = &self.site.times[self.time];
+        self.outside = change.from.towards(Outside::of(time), eased, change.other_body);
+        // The light of `site.baked` goes with a night sky: lamps go on when it is almost dark and off
+        // when it begins to dawn.
+        let turning = match (change.other_body, time.daylight) {
+            (false, _) => 0.5,
+            (true, None) => 0.85,
+            (true, Some(_)) => 0.15,
+        };
+        if eased >= turning && self.lit_time != self.time {
+            self.lit_time = self.time;
+            self.lamps.fill(time.lamps);
+        }
+        if t == 1.0 || (change.age / REBAKE) as u32 > before {
+            self.probes.renew();
+        }
+        if t == 1.0 {
+            self.change = None;
+        }
+        self.apply_outside(state)
     }
 
     fn apply_environment(&self, state: &mut RuntimeState, seconds: f32) -> Result<()> {
@@ -262,14 +381,16 @@ impl Play {
         self.site.areas.iter().find(|a| a.holds(p))
     }
 
-    /// Lit tubes follow the switches. Which lights shine depends on where the viewer is: local
-    /// lights pass through walls (GAP: E-02), so indoors only those of the same storey do, and
-    /// the budget goes to the nearest; outdoors first to those that may be in the picture.
+    /// Lit tubes follow the switches. At night no light shines, for rooms have that of `site.baked`.
+    /// By day it depends on where the viewer is: lights pass through walls (GAP: E-02), so indoors
+    /// only those of the same storey do, and the budget goes to the nearest; outdoors first to those
+    /// that may be in the picture.
     fn apply_lamps(&mut self, state: &mut RuntimeState) -> Result<()> {
         let (eye, forward, _) = self.look();
         let area = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
         let here = area.map(|a| &a.floor);
         let shines = |floor: &String| here.map_or(true, |f| f == floor);
+        let night = self.night();
         let mut near: Vec<(f32, &str)> = vec![];
         for (group, on) in self.site.lamps.iter().zip(&self.lamps) {
             for id in &group.lit {
@@ -278,7 +399,7 @@ impl Play {
             // From a corridor one sees the halls at both its ends, but little of the rooms beside it.
             let own = if area.is_some_and(|a| a.id == group.id) { 1.0 / 3.0 } else { 1.0 };
             for lamp in &group.lights {
-                if *on && shines(&group.floor) {
+                if *on && !night && shines(&group.floor) {
                     let unseen = area.is_none() && out_of_view(eye, forward, lamp.min, lamp.max);
                     let last = if unseen { 1000.0 } else { 0.0 };
                     near.push((last + own * distance(eye.to_array(), lamp.min, lamp.max), &lamp.id));
@@ -294,7 +415,7 @@ impl Play {
         enable_nearest(state, near, budget)?;
         let mut near: Vec<(f32, &str)> = vec![];
         for window in &self.site.daylights {
-            if self.site.times[self.time].daylight.is_some() && shines(&window.floor) {
+            if self.outside.sky > 0.0 && shines(&window.floor) {
                 near.push((distance(eye.to_array(), window.min, window.max), &window.light));
             } else {
                 set_enabled(state, &window.light, false)?;
@@ -421,16 +542,7 @@ impl Play {
             Mode::Photo => {}
         }
         self.move_doors(state);
-        if let Some(left) = &mut self.rebake {
-            let before = (*left / REBAKE).ceil();
-            *left -= FIXED_DT;
-            if (*left / REBAKE).ceil() < before {
-                self.probes.renew();
-            }
-            if *left <= 0.0 {
-                self.rebake = None;
-            }
-        }
+        self.go_on(state, FIXED_DT)?;
         self.apply_lamps(state)?;
         let (eye, forward, _) = self.look();
         let baking = self.probes.step(&self.site, &self.lamps, eye, forward, FIXED_DT);
@@ -438,6 +550,13 @@ impl Play {
             t.position = eye.to_array();
         }
         set_enabled(state, PROBE, baking)
+    }
+
+    /// Where the picture has the light on an entity. The engine knows no states. GAP: E-12
+    fn baked_state(&self, id: &str) -> Option<[f32; 4]> {
+        let (index, own, corridor) = *self.baked.get(id)?;
+        let on = |group: usize| usize::from(self.lamps[group]);
+        Some(self.site.baked[index].states[on(corridor) + 2 * own.map_or(0, on)])
     }
 
     fn find_focus(&mut self) {
@@ -569,6 +688,9 @@ impl RuntimeSystem for Play {
                 * Quat::from_rotation_x(forward.y.clamp(-1.0, 1.0).asin());
             (t.position, t.rotation) = (eye.to_array(), turn.to_array());
         }
+        if let Some(t) = self.sky_slot.and_then(|slot| state.transforms[slot].as_mut()) {
+            t.position = eye.to_array();
+        }
     }
     fn command(
         &mut self,
@@ -601,19 +723,31 @@ impl RuntimeSystem for Play {
             view.camera.projection = axiom_core::Projection::Perspective { fov_degrees: fov };
         }
         let template = &state.compiled.entities[self.probe_slot].reflection_probe;
-        let baking = template.as_ref().is_some_and(|t| self.probes.extract(&self.site, &self.lamps, state, t, frame));
+        let shining: &[bool] = if self.night() { &[] } else { &self.lamps };
+        let baking = template.as_ref().is_some_and(|t| self.probes.extract(&self.site, shining, state, t, frame));
+        let area = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
+        for mesh in &mut frame.meshes {
+            let Some(light) = &mut mesh.lightmap else { continue };
+            match self.baked_state(&mesh.id).filter(|_| self.night()) {
+                Some(place) => Arc::make_mut(light).scale_offset = place,
+                None => mesh.lightmap = None,
+            }
+        }
         // The one shadow picture is spread over the room the viewer is in and what shows through
         // its doors. While probes are baked it covers all rooms, or the sun would shine into
         // those outside of it. GAP: E-14
         frame.settings.shadow_extent = SHADOW;
-        let room = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
-        if let (false, Some(room)) = (baking, room.filter(|a| a.kind != "corridor" && a.kind != "roof")) {
+        if let (false, Some(room)) = (baking, area.filter(|a| a.kind != "corridor" && a.kind != "roof")) {
             frame.settings.shadow_extent = ROOM_SHADOW;
             frame.shadow_center = Some((Vec3::from(room.min) + Vec3::from(room.max)) / 2.0);
         }
         // The engine draws in the order of this list. Near and small things first, so that what
         // they hide is not lit for nothing: the ground lies below everything. GAP: E-17
         frame.meshes.sort_by_cached_key(|mesh| {
+            // It is transparent, and those are drawn in this order too: panes come after it.
+            if mesh.id == SKY {
+                return 0;
+            }
             let rank = self.bounds.get(&mesh.id).map_or(f32::MAX, |b| nearness(eye, &mesh.model, b));
             (rank * 1000.0) as u32
         });
@@ -633,6 +767,22 @@ mod tests {
         let next_room = rank([9.0, 0.0, 0.0], [[0.0, -0.2, -7.6], [9.0, 3.6, 0.1]]);
         let ground = rank([0.0; 3], [[-90.0, -0.6, -60.0], [110.0, 1.5, 110.0]]);
         assert!(desks < room && room < next_room && next_room < ground);
+    }
+
+    #[test]
+    fn a_change_begins_and_ends_with_the_two_times_of_day() {
+        let noon = Outside { azimuth: 350.0, altitude: 46.0, color: Vec3::ONE, intensity: 3.0, sky_color: Vec3::ONE, sky: 3.0, clock: 10.0 };
+        let evening = Outside { azimuth: 20.0, altitude: 10.0, color: Vec3::X, intensity: 4.0, sky_color: Vec3::Y, sky: 1.0, clock: 700.0 };
+        for body in [false, true] {
+            assert_eq!(noon.towards(evening, 0.0, body), noon);
+            let end = noon.towards(evening, 1.0, body);
+            assert_eq!((end.altitude, end.intensity, end.color, end.sky, end.clock), (10.0, 4.0, Vec3::X, 1.0, 700.0));
+            assert_eq!(end.azimuth.rem_euclid(360.0), 20.0);
+        }
+        let half = noon.towards(evening, 0.5, false);
+        assert_eq!((half.azimuth, half.altitude), (365.0, 28.0), "the short way round");
+        assert_eq!(noon.towards(evening, 0.5, true).intensity, 0.0, "one light sets before the other rises");
+        assert_eq!(evening.towards(noon, 0.5, false).clock, 715.0, "clocks do not run backwards");
     }
 
     #[test]

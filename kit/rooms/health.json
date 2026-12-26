@@ -9,7 +9,7 @@
   ],
   "lamps": {
     "fixture": "classroom.lamps",
-    "light": { "at": [4.5, 2.9, -3.75], "size": [6.4, 5.4], "intensity": 3.0, "range": 8.0 }
+    "light": { "at": [4.5, 2.9, -3.75], "size": [6.4, 5.4], "intensity": 3.45, "range": 8.0 }
   },
   "daylight": { "at": [4.5, 1.5, -0.16], "size": [8.4, 1.3], "range": 10.5 },
   "sign": [0.3, 0, 0],

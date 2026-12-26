@@ -1,7 +1,8 @@
 # Rebuilds the campus from its descriptions. -Kit also rebuilds the models in Blender (about 10 minutes);
-# -Kit -Only a,b rebuilds just those modules. Name plates the kit does not have yet are made without
-# being asked for. -Root builds the descriptions in another folder (acceptance/extend.ps1).
-param([switch]$Kit, [string[]]$Only = @(), [switch]$Release, [string]$Root = '')
+# -Kit -Only a,b rebuilds just those modules. -Light bakes the light of the lamps again where a room,
+# its models or its lamps changed (blender/light.py; -Kit does it too). Name plates and rooms the kit
+# does not have yet are made and lit without being asked for. -Root builds the descriptions in another folder (acceptance/extend.ps1).
+param([switch]$Kit, [string[]]$Only = @(), [switch]$Light, [switch]$Release, [string]$Root = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 if (-not $Root) { $Root = $repo }
@@ -17,7 +18,13 @@ function Models($names) {
     Remove-Item $list
     if ($failed) { throw "Blender failed ($failed)" }
 }
+function Lamps {
+    & $blender -b --factory-startup --python-exit-code 1 -P "$repo\blender\light.py" -- "$Root\content\campus" $Root |
+        Select-String -Pattern '^LIGHT|Error|assert' | ForEach-Object { $_.Line }
+    if ($LASTEXITCODE) { throw "Blender failed ($LASTEXITCODE)" }
+}
 if ($Kit) { Models $Only }
+if ($Kit -or $Light) { Lamps }
 $folder = if ($Release) { 'release' } else { 'debug' }
 $tool = "$repo\target\$folder\school-build.exe"
 Push-Location $repo
@@ -34,6 +41,11 @@ try {
         if ($LASTEXITCODE -eq 3 -and -not ($said[-1] -split ',' | Where-Object { $_ -notlike 'sign.*' })) {
             "making $($said[-1])"
             Models ($said[-1] -split ',')
+            $said = @(& $tool $Root)
+        }
+        if ($LASTEXITCODE -eq 4) {
+            'baking the light of rooms that have none'
+            Lamps
             $said = @(& $tool $Root)
         }
         $said
