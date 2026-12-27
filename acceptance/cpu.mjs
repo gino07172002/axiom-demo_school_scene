@@ -23,6 +23,7 @@ const VIEWS = [
   ["morning", "front", { at: [60, 0, 32], yaw: 315, pitch: 6 }, ["free", "player", "half"]],
   ["morning", "classroom", { at: [12.7, 0, -6.7], yaw: 243, pitch: -4 }, ["free"]],
   ["morning", "arena", { at: [78.2, 0, -16.4], yaw: 32, pitch: 4 }, ["free"]],
+  ["morning", "pool", { at: [76.3, 1.3, 1.8], yaw: 122, pitch: -6 }, ["free", "half"]],
   ["night", "corridor", CORRIDOR, ["free", "player", "half"]],
 ];
 const SETTINGS = {
@@ -64,7 +65,8 @@ try {
     ready = await ask({ op: "observe" }).then((a) => a.observation?.metrics?.ready ?? a.observation?.ready, () => false);
   }
   if (!ready) throw new Error("the game was not ready in 60 s");
-  await school("mode", { mode: "walk" });
+  // As when walking, but without the prompts, and a real mouse over the window cannot turn the view.
+  await school("mode", { mode: "photo" });
   await school("quality", { level: "high" });
   const rows = [];
   let now;

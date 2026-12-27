@@ -1,0 +1,14 @@
+{
+  "sky.dome": { "shader": "sky.wgsl", "textures": ["sky.png"], "blend": true },
+  "pool.water": {
+    "shader": "water.wgsl", "textures": ["water.png", "sky.png"],
+    "parameters": [
+      ["length", 25], ["width", 13], ["depth", 1.2], ["lanes", 6],
+      ["west", 4.5], ["east", 3.1], ["south", 3.1], ["north", 4.1],
+      ["west_high", 2.85], ["east_high", 0], ["south_high", 0], ["north_high", 2.03],
+      ["behind", 18], ["behind_high", 7.6], ["lamps", 0]
+    ],
+    "lit": { "lamps": 1 }
+  },
+  "poolshower.stream": { "shader": "stream.wgsl", "textures": ["water.png"], "blend": true, "parameters": [["lamps", 0]], "lit": { "lamps": 1 } }
+}

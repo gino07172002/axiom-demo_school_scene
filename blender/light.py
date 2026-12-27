@@ -6,7 +6,7 @@ Only a few lamps of the engine can shine, and nothing in a room casts a shadow i
 (docs/ENGINE-GAPS.md E-02, E-03). So at night
 all rooms have their light from pictures. For each kind of room (kit/rooms) and each thing in it
 there is the light of the night sky, of the corridor's lamps and of its own, each worked out by
-itself; the pictures of the four states of the lamps are sums of them. A room with a size stands
+itself; the game adds up those that shine. A room with a size stands
 where the first building that has it says (site/buildings), and what is beside it there is its
 corridor.
 
@@ -30,6 +30,8 @@ import layout  # noqa: E402
 
 ATLAS = 2048
 SAMPLES = 32
+# What has a shader of its own shows no light of these pictures, and keeps none off (main).
+OWN_SHADER = set()
 # Change this when the way it is worked out changes.
 RECIPE = 13
 # Materials with holes that have a colour. They keep no light off, but are seen in it.
@@ -393,6 +395,8 @@ def space_of(s, kind, space, building, kinds):
         s.lamps_of("corridor" if lamps.get("group") else "own", lamps)
         targets["lamps"] = s.put(lamps["fixture"], 0.0)
     for n, part in enumerate(kind["parts"]):
+        if part["mesh"] in OWN_SHADER:
+            continue
         where = (0.0, 0.0, part.get("at", (0, 0, 0)), part.get("yaw", 0.0))
         targets[f"parts/{n}"] = s.put(part["mesh"].replace("{level}", "1"), *where)
         if part.get("far"):
@@ -498,6 +502,7 @@ def main():
     root = args[1] if len(args) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     started = time.time()
     kit = read(os.path.join(out, "modules.json"))
+    OWN_SHADER.update(read(os.path.join(root, "site", "materials.json")))
     BAY, STOREY, KIT = kit["bay"], kit["storey"], kit["modules"]
     corridors = read(os.path.join(root, "kit", "corridors.json"))
     night = next(t for t in read(os.path.join(root, "site", "presentation.json"))["times"] if not t.get("daylight"))
@@ -580,7 +585,6 @@ def main():
         print(f"LIGHT {name}: {len(result)} things in {time.time() - begun:.0f}s", flush=True)
     if len(args) > 2:
         return
-    # The states of one thing lie together, so that the game only has to look elsewhere in a file.
     blocks, shapes, index = [], {}, {}
     for name, kept in found.items():
         for place in sorted({k.split("|")[0] for k in kept.files if "|" in k}):
@@ -598,22 +602,15 @@ def main():
             # Tiles are laid from the lowest row on; what is empty above them is left out.
             empty = int(np.argmax(sum(layer.values()).any(axis=(1, 2))))
             layer = {k: a[empty:] for k, a in layer.items()}
-            block = layer["sky"]
-            if "corridor" in layer:
-                block = np.concatenate((block, block + layer["corridor"]), axis=1)
-            if "own" in layer:
-                block = np.concatenate((block, block + np.tile(layer["own"], (1, block.shape[1] // side, 1))))
-            blocks.append(((name, place), block))
-            shapes[name, place] = (side, empty, "own" in layer, "corridor" in layer)
+            shapes[name, place] = (side, empty)
+            blocks += [((name, place, source), a) for source, a in layer.items()]
     sheets, places = pack(blocks)
     meshes = {name: described(kinds.get(name), corridors) for name in names}
-    for name, place in sorted(places):
-        sheet, x, y = places[name, place]
-        side, empty, own, beside = shapes[name, place]
-        rows, columns = [0, side - empty if own else 0], [0, side if beside else 0]
-        # Night sky, the corridor's lamps, its own, both.
-        states = [[side / ATLAS, side / ATLAS, (x + dx) / ATLAS, (y - empty + dy) / ATLAS] for dy in rows for dx in columns]
-        index.setdefault(name, {})[place] = {"mesh": meshes[name][place.removesuffix("/top")], "map": f"rooms-{sheet}", "states": states}
+    for name, place, source in sorted(places):
+        sheet, x, y = places[name, place, source]
+        side, empty = shapes[name, place]
+        thing = index.setdefault(name, {}).setdefault(place, {"mesh": meshes[name][place.removesuffix("/top")]})
+        thing[source] = {"map": f"rooms-{sheet}", "scale_offset": [side / ATLAS, side / ATLAS, x / ATLAS, (y - empty) / ATLAS]}
     for i, sheet in enumerate(sheets):
         used = max(y for y in range(ATLAS) if sheet[y].any()) + 1
         write_hdr(os.path.join(out, "light", f"rooms-{i}.hdr"), sheet)
@@ -626,7 +623,7 @@ def main():
     with open(os.path.join(out, "light.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(text, f, indent=1, sort_keys=True)
         f.write("\n")
-    print(f"LIGHT {len(blocks)} things in {len(sheets)} files, {time.time() - started:.0f}s")
+    print(f"LIGHT {len(shapes)} things in {len(sheets)} files, {time.time() - started:.0f}s")
 
 
 main()

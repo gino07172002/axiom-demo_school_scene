@@ -12,6 +12,7 @@ pub const PRESENTATION: &str = "site/presentation.json";
 pub const CAMPUS: &str = "site/campus.json";
 pub const CORRIDORS: &str = "kit/corridors.json";
 pub const SOUNDS: &str = "audio/sounds.json";
+pub const MATERIALS: &str = "site/materials.json";
 pub const LIGHT: &str = "content/campus/light.json";
 
 pub fn floor_file(name: &str) -> String {
@@ -83,6 +84,16 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
     }
     if let Some(mesh) = &s.campus.sky {
         module(s, p, mesh, CAMPUS, "sky".into());
+        p.check(s.materials.contains_key(mesh), CAMPUS, "sky", || format!("{MATERIALS} has no shader for {mesh}"));
+    }
+    for (name, material) in &s.materials {
+        module(s, p, name, MATERIALS, name.clone());
+        p.check(material.parameters.len() <= 16 && material.textures.len() <= 4, MATERIALS, name, || {
+            "a shader takes 16 numbers and 4 pictures at most".into()
+        });
+        for unknown in material.lit.keys().filter(|k| !material.parameters.iter().any(|(name, _)| name == *k)) {
+            p.add(MATERIALS, format!("{name}.lit"), format!("there is no parameter {unknown}"));
+        }
     }
     let storeyed = s.buildings.iter().any(|(b, _)| !b.floors.is_empty());
     for name in ["base.bay", "base.west", "base.east", "end.west", "end.east", "roof.bay", "roof.west", "roof.east"].into_iter().filter(|_| storeyed) {
@@ -204,6 +215,9 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
             self::lamps(s, p, &file, lamps);
         }
         window(p, &file, &room.daylight);
+        if let Some(water) = &room.water {
+            p.check((0..3).all(|i| water.from[i] < water.to[i]), &file, "water", || "from must be lower than to in x, y and z".into());
+        }
         uses(s, p, &file, "use", &room.uses, room.lamps.is_some());
         if let Some(roof) = &room.roof {
             p.check(room.stairs, &file, "roof", || "only a room with stairs leads to the roof".into());
@@ -241,7 +255,7 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
             _ => p.add(PRESENTATION, field, "either a room or a view"),
         }
     }
-    for (field, id) in [("music", &s.sounds.music), ("steps", &s.sounds.steps)] {
+    for (field, id) in [("music", &s.sounds.music), ("steps", &s.sounds.steps), ("wading", &s.sounds.wading)] {
         p.check(s.sounds.clips.contains_key(id), SOUNDS, field, || format!("there is no clip {id}"));
     }
 }
@@ -323,7 +337,8 @@ fn module(s: &Source, p: &mut Problems, name: &str, file: &str, field: String) {
 /// Whether blender/light.py has seen these modules at these places of the room.
 fn light<'a>(s: &Source, p: &mut Problems, room: &str, file: &str, places: impl Iterator<Item = (String, &'a str)>) {
     let lit = s.light.rooms.get(room);
-    let seen = |place: &str, mesh: &str| lit.and_then(|r| r.get(place)).is_some_and(|l| l.mesh == mesh);
+    // A shader of our own does not show it.
+    let seen = |place: &str, mesh: &str| s.materials.contains_key(mesh) || lit.and_then(|r| r.get(place)).is_some_and(|l| l.mesh == mesh);
     let dark: Vec<String> = places.filter(|(place, mesh)| !seen(place, mesh)).map(|(place, _)| place).collect();
     if !dark.is_empty() {
         let before = p.len();
@@ -385,6 +400,10 @@ fn uses(s: &Source, p: &mut Problems, file: &str, field: &str, uses: &[UsePart],
                     format!("{group} is not a lamp group: \"self\" or \"corridor\"")
                 });
                 p.check(group != "self" || lit, file, at("action.group"), || "the room has no lamps".into());
+            }
+            Use::Flow { stream, hum } => {
+                module(s, p, stream, file, at("action.stream"));
+                p.check(s.sounds.clips.contains_key(hum), file, at("action.hum"), || format!("{SOUNDS} has no clip {hum}"));
             }
         }
     }

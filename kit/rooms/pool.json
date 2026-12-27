@@ -1,0 +1,20 @@
+{
+  "name": "プール",
+  "size": [31.5, 4.6, 20],
+  "outside": true,
+  "parts": [
+    { "mesh": "pool.shell" },
+    { "mesh": "pool.fence" },
+    { "mesh": "pool.fit" },
+    { "mesh": "pool.water", "small": true }
+  ],
+  "water": { "from": [3.5, -0.1, -16], "to": [28.5, 1.2, -3] },
+  "arrive": { "at": [1.6, 1.3, -8.5], "yaw": 80 },
+  "shots": [
+    { "from": { "eye": [1, 2.95, -18.6], "target": [20, 0.9, -6] }, "to": { "eye": [2.2, 2.85, -17.2], "target": [21, 0.9, -6] }, "seconds": 9, "fov": 60 },
+    { "from": { "eye": [30.4, 2.9, -1], "target": [8, 1, -11] }, "to": { "eye": [29.6, 2.8, -2.2], "target": [6, 1.1, -11] }, "seconds": 9, "fov": 60 }
+  ],
+  "use": [
+    { "id": "gate", "name": "プールの門", "mesh": "gate.pool", "at": [0.55, 1.3, -20.1], "yaw": 0, "center": [0.6, 1, 0], "half": [0.6, 1, 0.05], "action": { "kind": "swing", "degrees": -95, "seconds": 1, "both_ways": true }, "sound": "door.swing" }
+  ]
+}

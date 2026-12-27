@@ -46,10 +46,11 @@ fn main() -> Result<()> {
     let report = report::report(&source, &built, &costs, &mut problems)?;
     refuse(&problems);
     copy_audio(&source, &root, &pack)?;
-    if source.campus.sky.is_some() {
-        std::fs::create_dir_all(pack.join("sky"))?;
-        for (from, to) in [("site/sky.wgsl", compose::SKY_SHADER), ("textures/sky.png", compose::SKY_PICTURE)] {
-            std::fs::copy(root.join(from), pack.join(to)).with_context(|| format!("copy {from}"))?;
+    std::fs::create_dir_all(pack.join(compose::SHADERS))?;
+    for m in source.materials.values() {
+        let files = m.textures.iter().map(|t| ("textures", t)).chain([("site/shaders", &m.shader)]);
+        for (folder, file) in files {
+            std::fs::copy(root.join(folder).join(file), pack.join(compose::SHADERS).join(file)).with_context(|| format!("copy {folder}/{file}"))?;
         }
     }
     let write = |name: &str, value: &serde_json::Value| -> Result<()> {

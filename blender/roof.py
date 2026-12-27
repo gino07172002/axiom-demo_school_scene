@@ -145,6 +145,6 @@ def roof_clock():
     m = Module("roof.clock")
     r = 0.62
     m.rod((0, -0.12, 0), "y", 0.12, r, "steel.white", 28)
-    m.dial("clock", (0, -0.1215, 0), r * 0.93, 28, south=True)
-    m.clocks.append(((0, -0.1215, 0), (0, -1, 0), "roof.clock"))
+    m.dial("clock", (0, -0.125, 0), r * 0.93, 28, south=True)
+    m.clocks.append(((0, -0.125, 0), (0, -1, 0), "roof.clock"))
     return m

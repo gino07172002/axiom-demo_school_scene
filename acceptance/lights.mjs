@@ -19,11 +19,11 @@ const call = (action, args) => ({ kind: "call", capability: "school", action, ar
 const time = (id, seconds) => call("time", { id, seconds });
 const photo = call("mode", { mode: "photo" });
 const flip = (groups) => groups.filter((g) => switches[g]).map((g) => call("use", { id: switches[g] }));
-const at = ([x, y, z], target) => {
+const at = ([x, y, z], target, floor = 0) => {
   const [a, b, c] = target.map((v, k) => v - [x, y, z][k]);
   const deg = 180 / Math.PI;
   const inside = [0, -32].some((n) => z < n && z > n - 10);
-  return call("place", { at: [x, inside ? 3.6 * Math.floor(y / 3.6) : 0, z], yaw: Math.atan2(a, -c) * deg, pitch: Math.atan2(b, Math.hypot(a, c)) * deg });
+  return call("place", { at: [x, inside ? 3.6 * Math.floor(y / 3.6) : floor, z], yaw: Math.atan2(a, -c) * deg, pitch: Math.atan2(b, Math.hypot(a, c)) * deg });
 };
 // The first one waits until the probes were baked again after the start (probes.rs, SETTLED).
 const save = (name, [first, ...others], shots = [{ ...first, wait_frames: 400 }, ...others]) => fs.writeFileSync(path.join(dir, `shots-${name}.json`), JSON.stringify({ default_wait_frames: 40, default_fov: 60, shots }, null, 1) + "\n");
@@ -57,14 +57,17 @@ const inside = {
   "A-2F/2-2": { eye: [15.1, 5.2, -1.2], target: [22, 4.7, -5.2] },
   "B-2F/library": { eye: [6.1, 5.2, B - 5.6], target: [11.9, 4.45, B - 2.2] },
   "B-1F/staff": { eye: [28.5, 1.7, B - 6.7], target: [34.4, 0.85, B - 2.6] },
+  // Seen from the deck; and the changing room behind it.
+  "D/shower": { eye: [88, 2.9, 2.2], target: [75.6, 2.3, 12.5], floor: 1.3 },
+  "D/men": { eye: [71.6, 2.9, 12.3], target: [68.2, 2.0, 7.2], floor: 1.3 },
   // Between the hall and another club.
   "C/club-1": { eye: [75.5, 1.6, -29.0], target: [71.2, 0.9, -33.2] },
 };
 const dark = [];
 const all = site.lamps.map((g) => g.id);
-for (const [id, camera] of Object.entries(inside)) {
+for (const [id, { floor, ...camera }] of Object.entries(inside)) {
   const name = id.split("/")[1];
-  dark.push({ ...camera, fov: 64, name: `${name}-near`, commands: [photo, time("noon", 0), time("night", 0), ...flip([id]), at(camera.eye, camera.target)] });
+  dark.push({ ...camera, fov: 64, name: `${name}-near`, commands: [photo, time("noon", 0), time("night", 0), ...flip([id]), at(camera.eye, camera.target, floor)] });
   dark.push({ ...camera, fov: 64, name: `${name}-none`, commands: flip(all.filter((g) => g !== id)) });
 }
 save("dark", dark);

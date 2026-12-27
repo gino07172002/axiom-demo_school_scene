@@ -333,6 +333,26 @@ def _tiles(name, rgb, across, grout, vary, rough, n=512):
     return _textured(name, base, lean - 0.5 * joint, rough + 0.08 * dirt + 0.5 * joint, 0, 0.8, 1)
 
 
+def _beads(name, first, second):
+    """Discs on a line along x, half a metre of them: four of one colour, four of another."""
+    n = 256
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    along = (xx * 8) % 1
+    gap = np.clip((np.abs(along - 0.5) - 0.40) * 14, 0, 1)
+    other = (xx >= 0.5)[..., None]
+    rgb = np.where(other, _srgb(*second), _srgb(*first)) * (1 - 0.75 * gap)[..., None]
+    return _textured(name, rgb, 3.0 * np.sqrt(np.clip(1 - (2 * along - 1) ** 2, 0, 1)), 0.45, 0, 0.6, 1)
+
+
+def _slots(name, rgb, dark):
+    """A grating of plastic bars, 10 cm of it: bars along x, a rib across them."""
+    n = 64
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    gap = np.clip((0.30 - np.abs((yy * 5) % 1 - 0.5)) * 12, 0, 1) * np.clip((0.44 - np.abs(xx - 0.5)) * 24, 0, 1)
+    rgb = _srgb(*rgb) * (1 - gap)[..., None] + _srgb(*dark) * gap[..., None]
+    return _textured(name, rgb, -2.0 * gap, 0.6 + 0.3 * gap, 0, 0.6, 1)
+
+
 def _stain():
     """What the rain washes down a wall below a sill: streaks, 0 to 1 from the bottom up."""
     n = 256
@@ -577,6 +597,21 @@ def build():
     add("wood.red", lambda: _figured_wood("wood.red", (112, 68, 49), 0.36, 0.16, 213, 512, rings=4), 1.6)
     add("tile.porch", lambda: _tiles("tile.porch", (150, 137, 125), 7, (134, 125, 115), 0.12, 0.55), 0.95)
     add("tile.sage", lambda: _tiles("tile.sage", (150, 178, 160), 5, (186, 194, 186), 0.07, 0.14), 2.0)
+    # The swimming pool
+    add("deck", lambda: _mottled("deck", (156, 166, 158), 0.12, 0.86, 0.9, 263, 512, first=90), 0.7)
+    add("tile.rim", lambda: _tiles("tile.rim", (214, 224, 224), 8, (176, 186, 186), 0.06, 0.4), 1.25)
+    add("tile.deck", lambda: _tiles("tile.deck", (150, 176, 184), 10, (176, 188, 190), 0.12, 0.45), 1.0)
+    add("tile.pool", lambda: _tiles("tile.pool", (148, 186, 200), 5, (196, 206, 208), 0.08, 0.16), 2.0)
+    add("grate", lambda: _slots("grate", (206, 208, 202), (40, 44, 46)), 10.0)
+    add("screen", lambda: _mottled("screen", (206, 214, 206), 0.03, 0.55, 0.15, 265, 128, first=12), 1.0)
+    add("paint.grey", lambda: _mottled("paint.grey", (138, 146, 142), 0.05, 0.55, 0.25, 267, 128, first=12), 1.0)
+    add("tank.blue", lambda: _mottled("tank.blue", (128, 166, 184), 0.05, 0.42, 0.25, 269, 256, first=10), 1.0)
+    add("tank.yellow", lambda: _mottled("tank.yellow", (226, 200, 116), 0.05, 0.5, 0.2, 271, 128, first=8), 1.0)
+    add("pipe.blue", lambda: _mottled("pipe.blue", (58, 104, 142), 0.05, 0.42, 0.2, 273, 128, first=12), 2.0)
+    add("foam.green", lambda: _mottled("foam.green", (92, 160, 116), 0.05, 0.75, 0.3, 275, 128, first=16), 2.0)
+    add("float.cloth", lambda: _mottled("float.cloth", (64, 132, 178), 0.05, 0.85, 0.3, 277, 128, first=16), 1.0)
+    add("float.red", lambda: _beads("float.red", (214, 66, 52), (236, 234, 226)), 2.0)
+    add("float.blue", lambda: _beads("float.blue", (48, 112, 178), (236, 234, 226)), 2.0)
     # Outside
     add("hedge", lambda: _mottled("hedge", (62, 84, 44), 0.95, 0.92, 4.0, 221, 256, first=24), 1.0)
     add("twigs", lambda: _twigs("twigs", (66, 90, 46)))

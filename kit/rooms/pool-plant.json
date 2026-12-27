@@ -1,0 +1,19 @@
+{
+  "name": "ろ過機室",
+  "size": [8.5, 3.7, 7],
+  "parts": [
+    { "mesh": "poolplant.shell" },
+    { "mesh": "poolplant.fit" }
+  ],
+  "lamps": { "fixture": "poolplant.lamps", "light": { "at": [4.25, 3.55, -2.8], "size": [5, 1.6], "intensity": 3.2, "range": 7.5 } },
+  "daylight": { "at": [2.7, 2.75, -0.1], "size": [3.4, 0.6], "range": 6 },
+  "arrive": { "at": [6, 0, -1.4], "yaw": -50 },
+  "shots": [
+    { "from": { "eye": [6.9, 1.75, -1], "target": [2, 1.1, -5.2] }, "to": { "eye": [6.2, 1.65, -1.6], "target": [1.6, 1.1, -5.2] }, "seconds": 8, "fov": 70 },
+    { "from": { "eye": [0.6, 1.75, -2.4], "target": [7.6, 0.9, -5] }, "to": { "eye": [1, 1.65, -2.5], "target": [7.8, 0.9, -4.6] }, "seconds": 8, "fov": 70 }
+  ],
+  "use": [
+    { "id": "door", "name": "ろ過機室的門", "mesh": "door.steel", "at": [6.3, 0, 0.1], "yaw": 0, "center": [0.45, 1, 0], "half": [0.45, 1, 0.05], "action": { "kind": "swing", "degrees": 95, "seconds": 1 }, "sound": "door.swing" },
+    { "id": "switch", "name": "電燈", "mesh": "switch.plate", "at": [5.95, 1.2, -0.02], "yaw": 180, "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02], "action": { "kind": "switch", "group": "self" }, "sound": "switch" }
+  ]
+}

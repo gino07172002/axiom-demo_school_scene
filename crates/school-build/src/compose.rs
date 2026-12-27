@@ -7,7 +7,7 @@ use anyhow::{ensure, Context, Result};
 use glam::{Quat, Vec3};
 use school_schema::{
     distance, Area, Baked, Clock, Collider, Daylight, Distant, Interact, Lamp, LampGroup, Look, Place, Pose, Probe, ProbeKind, Shot,
-    Site, Use, CAMERA, CAPABILITY, INTERACT, PROBE, SITE, SKY, STEPS, SUN, SYSTEM,
+    Site, Use, Water, CAMERA, CAPABILITY, HUM, INTERACT, LIT, PROBE, SITE, SKY, STEPS, SUN, SYSTEM, WADING,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,9 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The outer faces of a building, in metres north of its inner south wall.
 const SOUTH: f32 = -0.18;
 const NORTH: f32 = 10.18;
-/// Where the sky's files are in the pack.
-pub const SKY_SHADER: &str = "sky/sky.wgsl";
-pub const SKY_PICTURE: &str = "sky/sky.png";
+/// Where the files of site/materials.json are in the pack.
+pub const SHADERS: &str = "shaders";
 /// Lamps up to this far from somebody's head, in metres, must all be able to shine at once.
 const SPILL: f32 = 6.0;
 /// How far into the walls around it a light shines, so that its end does not show on them. Less than
@@ -124,6 +123,8 @@ struct Composer<'a> {
     placed: Vec<(String, String)>,
     site: Site,
     groups: BTreeMap<String, LampGroup>,
+    /// Entities whose material knows the light of lamps, each with a group that may light them.
+    shaded: Vec<(String, String)>,
     /// Whose collider each of `site.colliders` is.
     owners: Vec<String>,
     /// Everything that can be used: its id, the space that must be free for that, and what goes
@@ -207,12 +208,14 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
             probes: vec![],
             baked: vec![],
             clocks: vec![],
+            waters: vec![],
             times: p.times.clone(),
             tour: vec![],
             lamp_budget: p.lamp_budget,
             daylight_budget: p.daylight_budget,
         },
         groups: BTreeMap::new(),
+        shaded: vec![],
         owners: vec![],
         free: vec![],
         origins: BTreeMap::new(),
@@ -228,8 +231,7 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
     }
     if let Some(mesh) = &source.campus.sky {
         let visual = c.mesh(SKY, mesh, false)?;
-        let frame = Frame::new([0.0; 3], 0.0);
-        c.entity(SKY.into(), json!({"core.transform": frame.transform(), "render.static_mesh": visual, "render.material": {"id": SKY}}))?;
+        c.entity(SKY.into(), json!({"core.transform": Frame::new([0.0; 3], 0.0).transform(), "render.static_mesh": visual}))?;
     }
     for (placed, (building, floors)) in source.campus.buildings.iter().zip(&source.buildings) {
         if building.spaces.is_empty() {
@@ -243,8 +245,13 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
     for probe in &mut c.site.probes {
         probe.lamps.retain(|g| c.groups.contains_key(g));
     }
+    for (id, group) in std::mem::take(&mut c.shaded) {
+        if let Some(group) = c.groups.get_mut(&group) {
+            group.shaded.push(id);
+        }
+    }
     let groups = &c.groups;
-    c.site.baked.retain(|b| b.corridor.as_ref().map_or(true, |c| groups.contains_key(c)));
+    c.site.baked.retain(|b| b.lamps.iter().all(|g| groups.contains_key(g)));
     c.site.lamps = std::mem::take(&mut c.groups).into_values().collect();
     c.examine(problems);
     c.finish()
@@ -256,6 +263,10 @@ impl<'a> Composer<'a> {
         let mut components = components;
         if let Some(light) = self.lit.remove(&id) {
             components["render.lightmap"] = light;
+        }
+        let mesh = components.pointer("/render.static_mesh/mesh").and_then(Value::as_str).map(str::to_owned);
+        if let Some(mesh) = mesh.filter(|m| self.source.materials.contains_key(m)) {
+            components["render.material"] = json!({"id": mesh});
         }
         self.entities.push(json!({"id": id, "components": components}));
         Ok(())
@@ -273,9 +284,17 @@ impl<'a> Composer<'a> {
         let room = self.source.light.rooms.get(by.kind);
         let top = room.filter(|_| by.top).and_then(|r| r.get(&format!("{place}/top")));
         if let Some(lit) = top.or_else(|| room?.get(place)) {
-            self.lit.insert(id.clone(), json!({"map": lit.map, "scale_offset": lit.states[0]}));
-            let (own, corridor) = (by.own.map(str::to_owned), by.corridor.map(str::to_owned));
-            self.site.baked.push(Baked { entity: id, own, corridor, states: lit.states });
+            let shining = [(by.corridor, &lit.corridor), (by.own, &lit.own)];
+            let (lamps, layers): (Vec<_>, Vec<_>) = shining.into_iter().filter_map(|(g, l)| Some((g?.to_owned(), l.as_ref()?))).unzip();
+            self.lit.insert(id.clone(), json!({"map": lit.sky.map, "scale_offset": lit.sky.scale_offset, "layers": layers}));
+            self.site.baked.push(Baked { entity: id, lamps });
+        }
+    }
+
+    /// The same for an entity with a shader of our own, which has no picture of the light.
+    fn shade(&mut self, id: &str, mesh: &str, lamps: [Option<&str>; 2]) {
+        if self.source.materials.get(mesh).is_some_and(|m| !m.lit.is_empty()) {
+            self.shaded.extend(lamps.into_iter().flatten().map(|group| (id.to_owned(), group.to_owned())));
         }
     }
 
@@ -495,6 +514,7 @@ impl<'a> Composer<'a> {
             let mesh = part.mesh_at(on.level);
             let name = format!("{id}/{mesh}-{n}");
             self.light_of(name.clone(), by, &format!("parts/{n}"));
+            self.shade(&name, &mesh, [own, on.corridor]);
             if part.far.is_some() {
                 self.light_of(format!("{name}-far"), by, &format!("parts/{n}/far"));
             }
@@ -529,6 +549,10 @@ impl<'a> Composer<'a> {
             let from = Origin { file: file.clone(), field: format!("use[{i}]") };
             self.light_of(format!("{id}/{}", part.id), by, &part.id);
             self.usable(&id, &id, on.corridor, part, at, from)?;
+        }
+        if let Some(water) = &room.water {
+            let [min, max] = at.around([water.from, water.to]);
+            self.site.waters.push(Water { min, max });
         }
         let name = entry.name.map_or_else(|| room.title(entry.id), str::to_owned);
         self.area(&id, &name, entry.kind, on.id, at, space[0], space[1], entry.shade);
@@ -777,7 +801,7 @@ impl<'a> Composer<'a> {
             json!({"core.transform": at.transform(), "render.static_mesh": visual}),
         )?;
         let group = group.to_owned();
-        let new = || LampGroup { id: group.clone(), floor: floor.to_owned(), lights: vec![], lit: vec![] };
+        let new = || LampGroup { id: group.clone(), floor: floor.to_owned(), lights: vec![], lit: vec![], shaded: vec![] };
         self.groups.entry(group.clone()).or_insert_with(new).lit.push(lit);
         Ok(())
     }
@@ -825,6 +849,8 @@ impl<'a> Composer<'a> {
     }
 
     fn usable(&mut self, id: &str, own: &str, corridor: Option<&str>, part: &UsePart, at: Frame, from: Origin) -> Result<()> {
+        let id = format!("{id}/{}", part.id);
+        let at = at.child(part.at, part.yaw);
         let action = match &part.action {
             Use::Switch { group } => Use::Switch {
                 group: match group.as_str() {
@@ -833,6 +859,18 @@ impl<'a> Composer<'a> {
                     other => anyhow::bail!("{}: unknown lamp group {other}", part.id),
                 },
             },
+            Use::Flow { stream, hum } => {
+                let flowing = format!("{id}/stream");
+                let visual = self.mesh(&flowing, stream, false)?;
+                self.shade(&flowing, stream, [Some(own), corridor]);
+                self.entity(flowing.clone(), json!({"core.transform": at.transform(), "render.static_mesh": visual}))?;
+                // The stream itself is away while it does not flow, and so could not be told to be silent.
+                self.entity(format!("{flowing}{HUM}"), json!({
+                    "core.transform": at.transform(),
+                    "audio.source": {"clip": hum, "loop": true, "min_distance": 1.5, "max_distance": 18},
+                }))?;
+                Use::Flow { stream: flowing, hum: hum.clone() }
+            }
             other => other.clone(),
         };
         let interact = Interact {
@@ -842,10 +880,8 @@ impl<'a> Composer<'a> {
             action,
         };
         interact.validate()?;
-        let id = format!("{id}/{}", part.id);
-        let at = at.child(part.at, part.yaw);
         let ([x, y, z], [w, h, _]) = (part.center, part.half);
-        let (middle, half, otherwise) = if matches!(interact.action, Use::Switch { .. }) {
+        let (middle, half, otherwise) = if matches!(interact.action, Use::Switch { .. } | Use::Flow { .. }) {
             // Where somebody stands and reaches for it.
             ([x, y, z + 0.4], Vec3::new(0.15, 0.2, 0.3), "nobody can reach it")
         } else {
@@ -875,6 +911,8 @@ impl<'a> Composer<'a> {
             "volume": sounds.music_volume, "priority": 100}}))?;
         self.entity(STEPS.into(), json!({"audio.source": {
             "clip": sounds.steps, "spatial": false, "volume": 0.35}}))?;
+        self.entity(WADING.into(), json!({"audio.source": {
+            "clip": sounds.wading, "spatial": false, "volume": 0.5}}))?;
         self.entity(SUN.into(), json!({
             "core.transform": {"position": [0, 60, 0]},
             "render.light": {"kind": "directional", "intensity": 1.0, "shadows": true}}))?;
@@ -897,12 +935,23 @@ impl<'a> Composer<'a> {
         let maps: BTreeMap<_, _> = source.light.maps.iter().map(|m| (m, json!({"path": format!("light/{m}.hdr")}))).collect();
         let mut capabilities = json!({"audio": 1, "core": 1, "render": 1, CAPABILITY: 1});
         let mut shaders = json!({"shaders": {}, "materials": {}});
-        if source.campus.sky.is_some() {
+        let shown: BTreeSet<&str> = self.placed.iter().map(|(_, m)| m.as_str()).collect();
+        for (name, m) in source.materials.iter().filter(|(name, _)| shown.contains(name.as_str())) {
             capabilities["shader"] = json!(1);
-            shaders = json!({
-                "shaders": {SKY: {"file": SKY_SHADER}},
-                "materials": {SKY: {"shader": SKY, "alpha": "blend", "textures": [SKY_PICTURE]}}
+            let slots: BTreeMap<_, _> = m.parameters.iter().enumerate().map(|(i, (name, v))| {
+                let lit = *m.lit.get(name).unwrap_or(v);
+                (name, json!({"slot": i, "default": v, "min": v.min(lit), "max": v.max(lit)}))
+            }).collect();
+            shaders["shaders"][name] = json!({"file": format!("{SHADERS}/{}", m.shader), "parameters": slots});
+            let mut material = json!({
+                "shader": name, "alpha": if m.blend { "blend" } else { "opaque" },
+                "textures": m.textures.iter().map(|t| format!("{SHADERS}/{t}")).collect::<Vec<_>>()
             });
+            shaders["materials"][name] = material.clone();
+            if !m.lit.is_empty() {
+                material["parameters"] = json!(m.lit);
+                shaders["materials"][format!("{name}{LIT}")] = material;
+            }
         }
         let files: BTreeMap<_, _> = self.placed.iter().map(|(_, m)| (m, json!({"path": source.kit.modules[m].path}))).collect();
         let world = json!({

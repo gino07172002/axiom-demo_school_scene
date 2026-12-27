@@ -26,6 +26,7 @@ import annex  # noqa: E402,F401
 import court  # noqa: E402,F401
 import gym  # noqa: E402,F401
 import office  # noqa: E402,F401
+import pool  # noqa: E402,F401
 import roof  # noqa: E402,F401
 import special  # noqa: E402,F401
 import wc  # noqa: E402,F401
@@ -737,7 +738,7 @@ def battens(name, places, axis, z, lit):
     """Twin-tube fluorescent battens. The lit tubes are their own module, shown while on."""
     m = Module(name)
     # Always above everybody.
-    m.eyes = ((-60.0, -60.0, -8.0), (60.0, 60.0, 2.6))
+    m.eyes = ((-60.0, -60.0, -8.0), (60.0, 60.0, min(2.6, z - 0.1)))
     for x, y in places:
         half = (0.62, 0.11) if axis == "x" else (0.11, 0.62)
         if not lit:
@@ -776,6 +777,9 @@ for _name, _places, _axis, _z in (
     ("changing.lamps", CHANGING_LAMPS, "y", gym.LOW),
     ("club.lamps", CLUB_LAMPS, "y", gym.LOW),
     ("way.lamps", WAY_LAMPS, "x", 3.05),
+    ("poolshower.lamps", pool.SHOWER_LAMPS, "y", pool.HIGH),
+    ("poolroom.lamps", pool.ROOM_LAMPS, "y", pool.HIGH),
+    ("poolplant.lamps", pool.PLANT_LAMPS, "x", pool.TOP),
 ):
     MODULES[_name] = lambda n=_name, p=_places, a=_axis, z=_z: battens(n, p, a, z, False)
     MODULES[_name + ".lit"] = lambda n=_name + ".lit", p=_places, a=_axis, z=_z: battens(n, p, a, z, True)
@@ -1010,6 +1014,10 @@ def site_ground():
     for a, b in ((-6, 9.2), (13.3, 65)):
         m.box(a, 27.88, z, b, 28.0, z + 0.05, "cement", "bottom")
     m.box(-6, 46.5, z, 65, 46.62, z + 0.05, "cement", "bottom")
+    # to the swimming pool and the gymnasium
+    m.box(65, -1.2, z, 104, 6.2, z + 0.012, "asphalt", "bottom west")
+    for x0_, x1_, y in ((65, 104, 6.2), (69.5, 75.6, -1.32), (77.2, 104, -1.32)):
+        m.box(x0_, y, z, x1_, y + 0.12, z + 0.05, "cement", "bottom")
     # the lanes of the sports field
     for i in range(3):
         m.box(-30, -30 - 1.25 * i, z, 75, -29.95 - 1.25 * i, z + 0.006, "paper", "bottom")
@@ -1181,10 +1189,14 @@ def register_from_site(root, wanted):
         MODULES[name] = lambda n=name, p=path: poster(n, p)
 
 
-# Of one large room, and of small ones, which have such a picture in all states of the lamps.
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "site", "materials.json"), encoding="utf-8") as _f:
+    OWN_SHADER = set(json.load(_f))
+
+# Of one large room, and of small ones, which have such a picture for each of the lights on them.
 TEXELS = {
     "arena.shell": 256, "arena.lines": 64, "gymstair.shell": 32, "classroom.desks.far": 64,
-    **{room + ".shell": 144 for room in ("men", "women", "club", "lobby", "gymhall", "gymstore", "way")},
+    **{room + ".shell": 144 for room in ("men", "women", "club", "lobby", "gymhall", "gymstore", "way", "poolmen", "poolwomen", "poolshower", "poolplant")},
+    "pool.shell": 256, "pool.fence": 96, "pool.fit": 192,
     **{room + ".shell": 160 for room in ("office", "principal", "wide", "wc", "small")},
 }
 
@@ -1227,6 +1239,9 @@ def lit_by_lamps(root):
 
 
 def is_lit(name, lit):
+    # Nor does the light of a picture show on what has a shader of its own.
+    if name in OWN_SHADER:
+        return False
     # Those with {level} in their name are one for every storey.
     return name in lit or any(name.startswith(n.split("{")[0]) for n in lit if n.endswith((".", "}")))
 

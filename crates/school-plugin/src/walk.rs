@@ -15,6 +15,8 @@ const MIDDLE: f32 = RADIUS + HALF;
 const EYE: f32 = 1.54;
 const WALK: f32 = 2.3;
 const RUN: f32 = 4.8;
+/// Up to the hips in water one is this much slower.
+const WADE: f32 = 0.45;
 const LOOK_PER_COUNT: f32 = 0.0022;
 /// Radians per second at full deflection of a stick or an arrow key.
 const LOOK_RATE: f32 = 2.2;
@@ -27,6 +29,7 @@ pub struct Input {
     pub right: f32,
     pub look: [f32; 2],
     pub run: bool,
+    pub wading: bool,
 }
 
 pub struct Walker {
@@ -162,7 +165,7 @@ impl Walker {
         self.look(input.look[0] * turn, -input.look[1] * turn);
         let (sin, cos) = self.yaw.sin_cos();
         let wish = Vec3::new(sin, 0.0, -cos) * input.forward + Vec3::new(cos, 0.0, sin) * input.right;
-        let wish = wish.clamp_length_max(1.0) * if input.run { RUN } else { WALK };
+        let wish = wish.clamp_length_max(1.0) * if input.run { RUN } else { WALK } * if input.wading { WADE } else { 1.0 };
         let flat = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
         let flat = flat + (wish - flat) * (1.0 - (-12.0 * dt).exp());
         let fall = if self.grounded { 0.0 } else { self.velocity.y } - 9.81 * dt;
@@ -244,7 +247,7 @@ mod tests {
     }
     const NORTH: Pose = Pose { at: [0.0; 3], yaw: 0.0, pitch: 0.0 };
     fn go(w: &mut Walker, seconds: f32) {
-        let ahead = Input { forward: 1.0, right: 0.0, look: [0.0; 2], run: false };
+        let ahead = Input { forward: 1.0, right: 0.0, look: [0.0; 2], run: false, wading: false };
         for _ in 0..(seconds / FIXED_DT) as usize {
             w.step(&ahead);
         }
@@ -262,12 +265,27 @@ mod tests {
     }
 
     #[test]
+    fn wades_slowly_even_when_running() {
+        let floor = slab([0.0, -0.1, 0.0], [40.0, 0.1, 40.0]);
+        let far = |wading, run| {
+            let mut w = Walker::new(&[floor.clone()], NORTH);
+            for _ in 0..(2.0 / FIXED_DT) as usize {
+                w.step(&Input { forward: 1.0, right: 0.0, look: [0.0; 2], run, wading });
+            }
+            w.feet().length()
+        };
+        let (dry, wet, hurried) = (far(false, false), far(true, false), far(true, true));
+        assert!((wet / dry - WADE).abs() < 0.05, "{wet} of {dry}");
+        assert!(hurried < dry, "{hurried} of {dry}");
+    }
+
+    #[test]
     fn starts_again_after_falling_out_of_the_site() {
         let mut walker = Walker::new(&[slab([0.0, -0.1, 0.0], [2.0, 0.1, 2.0])], NORTH);
         go(&mut walker, 1.5);
         assert!(walker.feet().y < -0.5, "{:?}", walker.feet());
         for _ in 0..600 {
-            walker.step(&Input { forward: 0.0, right: 0.0, look: [0.0; 2], run: false });
+            walker.step(&Input { forward: 0.0, right: 0.0, look: [0.0; 2], run: false, wading: false });
         }
         assert!(walker.grounded && walker.feet().length() < 0.1, "{:?}", walker.feet());
     }

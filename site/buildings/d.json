@@ -1,0 +1,11 @@
+{
+  "id": "D",
+  "parts": [{ "mesh": "pool.outside" }, { "mesh": "roof.clock", "at": [8.7, 3.25, -3.6], "yaw": 90 }],
+  "spaces": [
+    { "id": "pool", "room": "pool", "at": [8.5, 0, 0], "beside": "shower" },
+    { "id": "shower", "room": "pool-shower", "at": [5, 1.3, -7] },
+    { "id": "men", "room": "pool-men", "at": [0, 1.3, -7], "beside": "shower" },
+    { "id": "women", "room": "pool-women", "at": [0, 1.3, -13.5], "beside": "shower" },
+    { "id": "plant", "room": "pool-plant", "at": [0, 0, 0] }
+  ]
+}

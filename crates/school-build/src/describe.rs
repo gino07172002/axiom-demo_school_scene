@@ -1,8 +1,8 @@
 //! The description files, as they are written by hand.
-use crate::check::{building_file, floor_file, room_file, Problems, CAMPUS, CORRIDORS, LIGHT, PRESENTATION, SOUNDS};
+use crate::check::{building_file, floor_file, room_file, Problems, CAMPUS, CORRIDORS, LIGHT, MATERIALS, PRESENTATION, SOUNDS};
 use anyhow::{Context, Result};
 use school_schema::{Look, Pose, Shot, TimeOfDay, Use};
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,7 +17,7 @@ pub struct Campus {
     /// What only shows in the distance, beyond where anybody gets.
     #[serde(default)]
     pub backdrop: Vec<String>,
-    /// A dome for site/sky.wgsl; absent: only the sky of the time of day.
+    /// A dome with a shader in site/materials.json; absent: only the sky of the time of day.
     pub sky: Option<String>,
     pub buildings: Vec<Placed>,
 }
@@ -117,6 +117,8 @@ pub struct Room {
     pub outside: bool,
     pub parts: Vec<Part>,
     pub lamps: Option<Lamps>,
+    /// One can wade in it.
+    pub water: Option<Pool>,
     #[serde(default)]
     pub daylight: Many<Window>,
     /// Where the name plate hangs.
@@ -134,6 +136,34 @@ pub struct Room {
     pub roof: Option<RoofExit>,
     #[serde(default, rename = "use")]
     pub uses: Vec<UsePart>,
+}
+
+/// Opposite corners: its bottom and its surface.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pool {
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+}
+
+/// site/materials.json, by module: a shader of our own instead of the engine's.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Material {
+    /// A file in site/shaders.
+    pub shader: String,
+    /// Files in textures.
+    #[serde(default)]
+    pub textures: Vec<String>,
+    /// Names and numbers, in the order of the shader's `params`.
+    #[serde(default)]
+    pub parameters: Vec<(String, f32)>,
+    /// What some of them are at night while the lamps of the room, or those beside it, are on.
+    #[serde(default)]
+    pub lit: BTreeMap<String, f32>,
+    /// What is behind it shows through.
+    #[serde(default)]
+    pub blend: bool,
 }
 
 fn four() -> f32 {
@@ -347,6 +377,8 @@ pub struct Sounds {
     pub music: String,
     pub music_volume: f32,
     pub steps: String,
+    /// Steps in water.
+    pub wading: String,
 }
 
 impl Sounds {
@@ -401,9 +433,18 @@ pub struct Baked {
 pub struct Lit {
     /// The module that was there, as the description names it; for a sign only `sign`.
     pub mesh: String,
+    /// The light of the night sky.
+    pub sky: Layer,
+    pub corridor: Option<Layer>,
+    /// That of the lamps of the room itself.
+    pub own: Option<Layer>,
+}
+
+/// A layer of `render.lightmap`.
+#[derive(Deserialize, Serialize)]
+pub struct Layer {
     pub map: String,
-    /// Only the night sky, the corridor's lamps, its own, both.
-    pub states: [[f32; 4]; 4],
+    pub scale_offset: [f32; 4],
 }
 
 #[derive(Deserialize)]
@@ -423,6 +464,7 @@ pub struct Source {
     pub corridors: Corridors,
     pub presentation: Presentation,
     pub sounds: Sounds,
+    pub materials: BTreeMap<String, Material>,
 }
 
 fn read<T: DeserializeOwned>(path: &Path) -> Result<T> {
@@ -495,6 +537,7 @@ impl Source {
             corridors: read(&root.join(CORRIDORS))?,
             presentation: read(&root.join(PRESENTATION))?,
             sounds: read(&root.join(SOUNDS))?,
+            materials: read(&root.join(MATERIALS))?,
             campus,
             buildings,
             rooms,

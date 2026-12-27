@@ -17,6 +17,8 @@ const [HALL, OFFICE, HEAD, STAFF, SICK, WIDE] = [4.5, 18, 22.5, 27, 40.5, 49.5];
 const upper = (name, floor, x, eye, target, fov) => ({ name, eye: [x + eye[0], floor + eye[1], B + eye[2]], target: [x + target[0], floor + target[1], B + target[2]], fov });
 // The gymnasium, in its own metres east and north; `floor` is what one stands on there.
 const gym = (name, [x, h, y], [tx, th, ty], fov, floor = 0) => ({ name: "gym-" + name, eye: [70 + x, h, -7 - y], target: [70 + tx, th, -7 - ty], fov, floor });
+// The swimming pool, in the same way; most of it stands on its deck.
+const swim = (name, [x, h, y], [tx, th, ty], fov, floor = 1.3) => ({ name: "pool-" + name, eye: [67 + x, h, 20 - y], target: [67 + tx, th, 20 - ty], fov, floor });
 const fixed = [
   { name: "facade-south", eye: [66, 7.5, 36], target: [28, 4.6, 0], fov: 50 },
   { name: "facade-near", eye: [15, 1.6, 15], target: [7, 6.6, 0], fov: 64 },
@@ -100,8 +102,27 @@ const fixed = [
   gym("way", [-14.6, 1.6, 5.9], [0, 1.4, 5.9], 62),
   gym("annex", [-4.5, 1.6, 14], [0, 1.7, 30], 66, -0.16),
   gym("east", [38.5, 1.6, -3], [32, 4.4, 22], 66, -0.16),
+  swim("deck", [9.3, 2.95, 18.2], [27, 1.1, 7], 62),
+  swim("far", [39.2, 2.9, 1.0], [15, 1.1, 11], 62),
+  swim("surface", [20, 2.75, 2.2], [25, 1.15, 9], 60),
+  swim("low", [11.4, 1.75, 9.2], [30, 1.2, 10], 60),
+  swim("wade", [25, 1.55, 8.5], [10, 1.9, 11], 64, 0),
+  swim("blocks", [34.4, 2.85, 1.7], [37.6, 1.5, 6.5], 60),
+  swim("chair", [20.5, 2.9, 4.6], [24.5, 2.3, 0.6], 62),
+  swim("canvas", [15.6, 2.9, 16.3], [21.5, 1.9, 19.2], 62),
+  swim("house", [21, 2.9, 17.8], [8.6, 2.3, 7.5], 62),
+  swim("showers", [8.3, 2.9, 19.0], [5.6, 2.3, 9.5], 68),
+  swim("men", [4.6, 2.9, 7.7], [1.2, 2.0, 12.8], 70),
+  swim("women", [4.5, 2.9, 19.5], [1.2, 2.0, 14.2], 70),
+  swim("plant", [7.0, 1.65, 0.9], [2.0, 1.1, 5.2], 70, 0),
+  swim("plant-east", [0.7, 1.65, 2.5], [7.6, 0.9, 5.0], 70, 0),
+  swim("landing", [-4.6, 1.5, 24.5], [0.2, 2.2, 15], 62, -0.16),
+  swim("way-in", [6.2, 1.5, 26.8], [10.2, 2.0, 19], 66, -0.16),
+  swim("field", [30, 2.2, -16], [14, 2.6, 4], 62, -0.16),
+  swim("above", [42, 14, -14], [18, 1, 11], 58, -0.16),
 ];
 const doors = [
+  { ...swim("shower-on", [8.1, 2.85, 12.4], [5.4, 2.1, 8.4], 66), use: "D/shower/shower-a" },
   { name: "cubicle-near", eye: [WOMEN + 2.05, 1.55, -2.62], target: [WOMEN + 3.9, 0.55, -2.36], fov: 62, use: "A-1F/wc-women/cubicle-e3" },
 ];
 const report = JSON.parse(fs.readFileSync(path.join(root ?? path.join(dir, ".."), "content/campus/report.json"), "utf8"));

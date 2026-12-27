@@ -12,6 +12,11 @@ pub const SYSTEM: &str = "school.play";
 pub const CAMERA: &str = "camera";
 pub const SUN: &str = "sun";
 pub const STEPS: &str = "player.steps";
+pub const WADING: &str = "player.wading";
+/// After the name of a stream: what is heard while it flows.
+pub const HUM: &str = "/hum";
+/// After the name of a material: the same by the light of lamps.
+pub const LIT: &str = ".lit";
 /// Stays around the camera, if there is one.
 pub const SKY: &str = "sky";
 /// The one reflection probe of the world: enabled while the plugin has probes baked.
@@ -34,6 +39,7 @@ pub struct Site {
     /// Sorted by entity.
     pub baked: Vec<Baked>,
     pub clocks: Vec<Clock>,
+    pub waters: Vec<Water>,
     pub times: Vec<TimeOfDay>,
     pub tour: Vec<Shot>,
     /// How many lamp lights may shine at once (the engine has no light culling by room,
@@ -110,22 +116,29 @@ pub struct LampGroup {
     pub lights: Vec<Lamp>,
     /// Entities shown while the lamps are on.
     pub lit: Vec<String>,
+    /// Entities with a shader of our own, drawn with their material's `LIT` one at night while the
+    /// lamps are on: pictures of light (`Baked`) are not for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shaded: Vec<String>,
 }
 
-/// Something with a picture of the light that falls on it at night (`render.lightmap`), one for
-/// every state of the lamps around it. Lights pass through walls (docs/ENGINE-GAPS.md E-02), and
-/// only a few can shine; the light in a picture stays in its room and costs nothing.
+/// Something with pictures of the light that falls on it at night (`render.lightmap`): of the sky,
+/// and in `layers` of the lamps around it. Only a few lights can shine, and what stands in a room
+/// casts no shadow in them (docs/ENGINE-GAPS.md E-02, E-03).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Baked {
     pub entity: String,
-    /// The lamp groups of its room, if that has its own, and of the corridor or room beside it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub own: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub corridor: Option<String>,
-    /// Where in the picture: only the night sky, the corridor's lamps, its own, both.
-    pub states: [[f32; 4]; 4],
+    /// The lamp group of each of the `layers`.
+    pub lamps: Vec<String>,
+}
+
+/// A pool one can wade in, from its bottom to its surface.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Water {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
 }
 
 /// Entities that turn about their origin's z axis; at 0 they show twelve.
@@ -273,7 +286,7 @@ impl Site {
             }
         }
         for b in &self.baked {
-            for group in b.own.iter().chain(&b.corridor) {
+            for group in &b.lamps {
                 ensure!(self.lamps.iter().any(|g| g.id == *group), "{} is lit by unknown lamps {group}", b.entity);
             }
         }
@@ -313,6 +326,9 @@ pub enum Use {
     },
     /// Turns a lamp group on or off.
     Switch { group: String },
+    /// Lets water run: shows the entity `stream`, while that of the same name with `HUM` after it
+    /// sounds. In a description of a room they are a module and a clip.
+    Flow { stream: String, hum: String },
 }
 
 impl Interact {

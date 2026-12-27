@@ -1,0 +1,19 @@
+{
+  "name": "プール男子更衣室",
+  "size": [5, 2.5, 6.5],
+  "parts": [
+    { "mesh": "poolmen.shell" },
+    { "mesh": "poolmen.fit" }
+  ],
+  "lamps": { "fixture": "poolroom.lamps", "light": { "at": [2.55, 2.4, -3.25], "size": [2, 3.4], "intensity": 3.2, "range": 6.5 } },
+  "daylight": { "at": [0.16, 2.02, -3.25], "yaw": -90, "size": [5, 0.5], "range": 7 },
+  "arrive": { "at": [1.9, 0, -3.1], "yaw": 60 },
+  "shots": [
+    { "from": { "eye": [4.6, 1.65, -0.8], "target": [1.4, 0.8, -5.4] }, "to": { "eye": [4.1, 1.6, -1.1], "target": [1.1, 0.8, -5.4] }, "seconds": 8, "fov": 70 }
+  ],
+  "use": [
+    { "id": "door-out", "name": "更衣室的門", "mesh": "door.steel", "at": [-0.1, 0, -3.5], "yaw": -90, "center": [0.45, 1, 0], "half": [0.45, 1, 0.05], "action": { "kind": "swing", "degrees": 95, "seconds": 1 }, "sound": "door.swing" },
+    { "id": "door-in", "name": "往淋浴區的門", "mesh": "door.steel", "at": [5, 0, -5], "yaw": 90, "center": [0.45, 1, 0], "half": [0.45, 1, 0.05], "action": { "kind": "swing", "degrees": -95, "seconds": 1 }, "sound": "door.swing" },
+    { "id": "switch", "name": "電燈", "mesh": "switch.plate", "at": [0.02, 1.2, -2.35], "yaw": 90, "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02], "action": { "kind": "switch", "group": "self" }, "sound": "switch" }
+  ]
+}

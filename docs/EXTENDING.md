@@ -65,7 +65,7 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 - `at` 是房間西南角,從建物的西南角算起,可以加 `yaw`。
 - `parts` 是整棟的東西,例如外牆與屋頂。
-- `beside` 寫敞開相連的那一間:兩間的燈互相照得到,夜裡的燈光圖也會算進去。沒有寫的房間當作四面都是牆。
+- `beside` 寫隔壁那一間,敞開相連或只隔一扇門都要寫:夜裡那一間的燈會照進來,也照在門朝它的那一面。沒寫的話,從隔壁看過去門是黑的。
 - 房型用 `size`(寬、高、深,公尺)取代 `bays`。`open` 表示有一面沒有牆,`outside` 表示在室外(渡り廊下)。
 
 移動或旋轉整棟只要改 `campus.json` 的 `at` 與 `yaw`。
@@ -89,7 +89,7 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 .\scripts\build.ps1 -Light
 ```
 
-只會重算有變動的房型,一種約 20 秒。每種房型算四種狀態:沒燈、走廊亮、自己亮、兩者都亮,所以每一間都能各自開關。同一種房型的每一間共用同一組圖(樓梯的最上層另有一組),旁邊固定假設是普通的小房間。
+只會重算有變動的房型,一種約 20 秒。每種房型分三層:沒燈時的夜色、走廊的燈、自己的燈,引擎把亮著的加起來,所以每一間都能各自開關。同一種房型的每一間共用同一組圖(樓梯的最上層另有一組),旁邊固定假設是普通的小房間。
 
 模型上的每個面都要有自己的位置,由 `blender/layout.py` 自動安排;圖的大小在 `blender/kit.py` 的 `texels_of_light`。透明的面不會拿到光;有顏色的鏤空材質(網子、地板畫線)要列在 `blender/light.py` 的 `FILMS`,否則夜裡是黑的。
 
@@ -99,7 +99,20 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 切換時一切在 3 秒內漸變,條件是四個時段的 `sky` 都用 `gradient`、`exposure` 都相同;引擎對其他設定會一次跳過去(E-29)。
 
-雲、日、月、星畫在 `site/campus.json` 的 `sky` 指定的穹頂上,由 `site/sky.wgsl` 依太陽的方向與顏色決定;拿掉 `sky` 就只剩漸層。
+雲、日、月、星畫在 `site/campus.json` 的 `sky` 指定的穹頂上,由 `site/shaders/sky.wgsl` 依太陽的方向與顏色決定;拿掉 `sky` 就只剩漸層。
+
+## 讓模型用自己的著色器
+
+`site/materials.json` 以模型名為鍵,`shader` 是 `site/shaders/` 裡的檔案,`textures` 是 `textures/` 裡的圖(最多 4 張),`parameters` 依序是著色器的 `params0` 到 `params3`(最多 16 個數字),`blend` 是半透明。目前有天空、泳池水面、淋浴的水三個。
+
+用自己的著色器的模型不拿燈光圖,受光要自己算。夜裡的燈只畫在燈光圖上,著色器看不到;`lit` 寫燈亮著時要改成多少的參數,例如 `"lit": { "lamps": 1 }`,房間或隔壁的燈打開時就會換過去。
+
+泳池的水是一片平面:池底、池壁、泳道線和水裡的光紋都由 `water.wgsl` 依參數算出來(引擎沒有折射)。改了 `blender/pool.py` 的 `TANK`、`DEPTH` 或 `LANES`,要一起改參數的 `length`、`width`、`depth`、`lanes`;其餘參數是四周的牆有多遠、多高,只影響倒影。
+
+## 放水
+
+- **可以走進去的水**:房型的 `water` 給兩個角落 `from`、`to`。腳在裡面時走得慢,腳步聲換成 `audio/sounds.json` 的 `wading`。水只管走路,池子本身的牆與出水的斜坡是模型的碰撞。
+- **可以開關的水**:`use` 的 `action` 寫 `{ "kind": "flow", "stream": 模型, "hum": 音效 }`。`stream` 以閥門為原點,打開時才出現;`hum` 是持續的水聲。
 
 ## 掛一個時鐘
 
@@ -121,6 +134,7 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 - 到達點在家具裡或沒有地板
 - 建物重疊或超出基地,同一棟的兩個 `spaces` 重疊
 - 面數、顯存、模型種類、燈、物件數超過上限(實際數字在 `content/campus/report.json`)
+- 自己的著色器:沒有這個模型、檔案或貼圖,參數超過 16 個,`lit` 改了不存在的參數
 - 找不到的房間、模型、音效、燈組、導覽房間,以及重複的 id
 
-驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、減成兩層樓、加到四層樓、加一棟有樓層的建物、一間自由擺放的小屋,並走一遍,只換一個模型檔,再確認 35 種錯誤都被拒絕。
+驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、減成兩層樓、加到四層樓、加一棟有樓層的建物、一間自由擺放的小屋,並走一遍,只換一個模型檔,再確認 41 種錯誤都被拒絕。

@@ -12,7 +12,7 @@ use axiom_runtime::{
 };
 use glam::{Quat, Vec3};
 use rapier3d::prelude::ColliderHandle;
-use school_schema::{distance, Interact, Site, Sky, TimeOfDay, Use, CAMERA, INTERACT, PROBE, SITE, SKY, STEPS, SUN};
+use school_schema::{distance, Interact, Site, Sky, TimeOfDay, Use, CAMERA, HUM, INTERACT, LIT, PROBE, SITE, SKY, STEPS, SUN, WADING};
 use serde_json::{json, Value};
 use std::{any::Any, collections::{BTreeMap, HashMap}, sync::Arc};
 
@@ -75,7 +75,7 @@ impl Usable {
                 let degrees = if self.other_way { -degrees } else { *degrees };
                 (self.at, self.turn * Quat::from_rotation_y((degrees * eased).to_radians()))
             }
-            Use::Switch { .. } => (self.at, self.turn),
+            Use::Switch { .. } | Use::Flow { .. } => (self.at, self.turn),
         }
     }
     fn middle(&self, (at, turn): (Vec3, Quat)) -> Vec3 {
@@ -174,8 +174,8 @@ pub struct Play {
     change: Option<Change>,
     /// The time of day whose lamps burn; it becomes `time` in the course of a change.
     lit_time: usize,
-    /// By entity, the index in `site.baked` and the lamp groups there: its own and those beside it.
-    baked: HashMap<String, (usize, Option<usize>, Option<usize>)>,
+    /// By entity in `site.baked`, the lamp groups there.
+    baked: HashMap<String, Vec<usize>>,
 }
 
 impl Play {
@@ -191,6 +191,11 @@ impl Play {
             if let Use::Switch { group } = &what.action {
                 let known = site.lamps.iter().any(|g| g.id == *group);
                 ensure!(known, "{} switches unknown lamps {group}", entity.id);
+            }
+            if let Use::Flow { stream, .. } = &what.action {
+                for id in [stream.clone(), format!("{stream}{HUM}")] {
+                    ensure!(state.compiled.indices.contains_key(&id), "{} opens an unknown stream {id}", entity.id);
+                }
             }
             let t = entity.transform.as_ref();
             let t = t.with_context(|| format!("{} needs core.transform", entity.id))?;
@@ -220,12 +225,11 @@ impl Play {
         let probe_slot = slot(PROBE)?;
         ensure!(state.compiled.entities[probe_slot].reflection_probe.is_some(), "{PROBE} needs render.reflection_probe");
         slot(STEPS)?;
+        slot(WADING)?;
         let group = |id: &str| site.lamps.iter().position(|g| g.id == id).with_context(|| format!("no lamps {id}"));
         let mut baked = HashMap::new();
-        for (i, b) in site.baked.iter().enumerate() {
-            let own = b.own.as_deref().map(group).transpose()?;
-            let corridor = b.corridor.as_deref().map(group).transpose()?;
-            baked.insert(b.entity.clone(), (i, own, corridor));
+        for b in &site.baked {
+            baked.insert(b.entity.clone(), b.lamps.iter().map(|id| group(id)).collect::<Result<_>>()?);
         }
         for id in site.clocks.iter().flat_map(|c| [&c.hour, &c.minute]) {
             slot(id)?;
@@ -256,6 +260,11 @@ impl Play {
         play.apply_outside(state)?;
         play.apply_lamps(state)?;
         set_enabled(state, PROBE, false)?;
+        for usable in &play.usables {
+            if let Use::Flow { stream, .. } = &usable.what.action {
+                set_enabled(state, stream, false)?;
+            }
+        }
         Ok(play)
     }
 
@@ -438,6 +447,11 @@ impl Play {
                 });
                 usable.other_way = room[0] > room[1];
             }
+            if let Use::Flow { stream, .. } = &usable.what.action {
+                set_enabled(state, stream, usable.open)?;
+                let hum = json!({"id": format!("{stream}{HUM}")});
+                state.queue_call("audio", if usable.open { "play" } else { "stop" }, hum)?;
+            }
         }
         state.queue_call("audio", "play", json!({"id": usable.id, "restart": true}))
     }
@@ -514,14 +528,17 @@ impl Play {
                 }
             }
             Mode::Walk => {
+                let wading = self.site.waters.iter().any(|w| in_water(self.walker.feet(), w.min, w.max));
                 let stepped = self.walker.step(&Input {
                     forward: input.axis("move.forward"),
                     right: input.axis("move.right"),
                     look: [input.axis("look.x"), input.axis("look.y")],
                     run: input.pressed("run"),
+                    wading,
                 });
                 if stepped {
-                    state.queue_call("audio", "play", json!({"id": STEPS, "restart": true}))?;
+                    let sound = if wading { WADING } else { STEPS };
+                    state.queue_call("audio", "play", json!({"id": sound, "restart": true}))?;
                 }
                 self.find_focus();
                 if let (true, Some(index)) = (use_it, self.focus) {
@@ -539,13 +556,6 @@ impl Play {
             t.position = eye.to_array();
         }
         set_enabled(state, PROBE, baking)
-    }
-
-    /// Where the picture has the light on an entity. The engine knows no states. GAP: E-12
-    fn baked_state(&self, id: &str) -> Option<[f32; 4]> {
-        let (index, own, corridor) = *self.baked.get(id)?;
-        let on = |group: Option<usize>| usize::from(group.is_some_and(|g| self.lamps[g]));
-        Some(self.site.baked[index].states[on(corridor) + 2 * on(own)])
     }
 
     fn find_focus(&mut self) {
@@ -623,6 +633,12 @@ fn set_enabled(state: &mut RuntimeState, id: &str, on: bool) -> Result<()> {
         state.set_entity_enabled(id, on)?;
     }
     Ok(())
+}
+
+/// Whether somebody whose feet are at `p` stands more than ankle-deep in a pool.
+fn in_water(p: Vec3, min: [f32; 3], max: [f32; 3]) -> bool {
+    let deep = (min[1] - 0.2..max[1] - 0.15).contains(&p.y);
+    deep && [0, 2].into_iter().all(|i| (min[i]..=max[i]).contains(&p[i]))
 }
 
 /// Whether somebody at `eye` who looks `forward` sees nothing of a box, because all of it is behind
@@ -710,9 +726,19 @@ impl RuntimeSystem for Play {
         let baking = template.as_ref().is_some_and(|t| self.probes.extract(&self.site, shining, state, t, frame));
         let area = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
         for mesh in &mut frame.meshes {
+            if let (Some(material), true) = (&mut mesh.material, self.night()) {
+                let mut lamps = self.site.lamps.iter().zip(&self.lamps);
+                if lamps.any(|(g, on)| *on && g.shaded.contains(&mesh.id)) {
+                    material.push_str(LIT);
+                }
+            }
             let Some(light) = &mut mesh.lightmap else { continue };
-            match self.baked_state(&mesh.id).filter(|_| self.night()) {
-                Some(place) => Arc::make_mut(light).scale_offset = place,
+            match self.baked.get(&mesh.id).filter(|_| self.night()) {
+                Some(groups) => {
+                    // The first layer is the light of the sky.
+                    let mut shines = std::iter::once(true).chain(groups.iter().map(|g| self.lamps[*g]));
+                    Arc::make_mut(light).layers.retain(|_| shines.next() == Some(true));
+                }
                 None => mesh.lightmap = None,
             }
         }
@@ -746,6 +772,13 @@ mod tests {
         assert_eq!((half.azimuth, half.altitude), (365.0, 28.0), "the short way round");
         assert_eq!(noon.towards(evening, 0.5, true).intensity, 0.0, "one light sets before the other rises");
         assert_eq!(evening.towards(noon, 0.5, false).clock, 715.0, "clocks do not run backwards");
+    }
+
+    #[test]
+    fn whoever_stands_on_the_deck_is_not_in_the_water() {
+        let wet = |x: f32, y: f32| in_water(Vec3::new(x, y, -5.0), [3.0, -0.1, -16.0], [28.0, 1.2, -3.0]);
+        assert!(wet(10.0, 0.0) && wet(10.0, 0.9));
+        assert!(!wet(10.0, 1.3) && !wet(2.0, 0.0) && !wet(10.0, 1.1), "on the deck, beside the pool, on the last rung");
     }
 
     #[test]

@@ -172,6 +172,51 @@ const jobs = {
     }
     save("switch.wav", out, 0.55);
   },
+  shower() {
+    // Many drops on tiles, two seconds of them that go on without a seam.
+    const r = random(13), n = RATE * 2, out = new Float64Array(n);
+    let low = 0, high = 0;
+    for (let i = 0; i < n * 2; i++) {
+      const x = r() * 2 - 1;
+      low += (x - low) * 0.5;
+      high += (low - high) * 0.08;
+      const at = i % n, w = i < n ? i / n : 1 - (i - n) / n;
+      out[at] += (low - high) * 0.5 * Math.sqrt(w);
+    }
+    for (let k = 0; k < 900; k++) {
+      const start = Math.floor(r() * n), tone = 900 + r() * 2600, loud = 0.05 + 0.2 * r() * r();
+      for (let i = 0; i < RATE * 0.012; i++) out[(start + i) % n] += Math.sin(2 * Math.PI * tone * i / RATE) * Math.exp(-i / (RATE * 0.0025)) * loud;
+    }
+    save("shower.wav", out, 0.5);
+  },
+  valve() {
+    // The wheel squeaks through a third of a turn.
+    const r = random(17), out = new Float64Array(Math.round(RATE * 0.55));
+    let a = 0, phase = 0;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / RATE, on = Math.sin(Math.PI * Math.min(1, t / 0.5)) ** 0.7 || 0;
+      a += (r() * 2 - 1 - a) * 0.3;
+      phase += 2 * Math.PI * (560 + 160 * Math.sin(7 * t) + 30 * a) / RATE;
+      out[i] = (Math.sin(phase) * 0.22 + Math.sin(phase * 2.02) * 0.1 + a * 0.35) * on * (0.6 + 0.4 * Math.sin(2 * Math.PI * 31 * t));
+    }
+    save("valve.wav", out, 0.35);
+  },
+  wade() {
+    // A leg through water: a swell of noise, and bubbles behind it.
+    const r = random(19), out = new Float64Array(Math.round(RATE * 0.75));
+    let a = 0, b = 0;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / RATE;
+      a += (r() * 2 - 1 - a) * 0.12;
+      b += (a - b) * 0.012;
+      out[i] = (a - b) * Math.exp(-(((t - 0.22) / 0.14) ** 2)) * 1.2;
+    }
+    for (let k = 0; k < 14; k++) {
+      const start = Math.floor((0.12 + 0.42 * r()) * RATE), tone = 320 + 620 * r(), loud = 0.05 + 0.1 * r();
+      for (let i = 0; i < RATE * 0.05 && start + i < out.length; i++) out[start + i] += Math.sin(2 * Math.PI * (tone + i * 0.12) * i / RATE) * Math.exp(-i / (RATE * 0.012)) * loud;
+    }
+    save("wade.wav", out, 0.5);
+  },
   step() {
     const r = random(9), out = new Float64Array(Math.round(RATE * 0.22));
     let a = 0;

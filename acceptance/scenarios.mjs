@@ -234,3 +234,81 @@ for (const [id, door, north] of [["men", "door", 11.55], ["women", "door", 15.85
 side.call("place", { at: [88.9, 0, -16.2], yaw: 180, pitch: 0 }).wait(10).check("/focus", "eq", "C/arena/store-west").use().wait(180).ahead(170).check("/area", "eq", "C/store");
 side.call("place", { at: [100.8, 0, -32.95], yaw: 90, pitch: 0 }).wait(10).check("/focus", "eq", "C/arena/escape-south").use().wait(130).ahead(170).check("/area", "eq", null);
 side.save(dir, "gym-rooms");
+
+// To the swimming pool: up the steps, through a changing room and past the showers to the water.
+const pool = (x, up, y) => [67 + x, up, 20 - y];
+const swim = new Walk()
+  .call("place", { at: pool(-0.95, -0.16, 22.6), yaw: 180, pitch: 0 })
+  .ahead(360)
+  .check("/feet/1", "gt", 1.25)
+  .turn(-90)
+  .check("/focus", "eq", "D/women/door-out")
+  .use()
+  .wait(130)
+  .ahead(110)
+  .check("/area", "eq", "D/women");
+for (const [id, y] of [["women", 14.55], ["men", 12.45]]) {
+  swim.call("place", { at: pool(3.75, 1.3, y), yaw: 90, pitch: 0 }).wait(10).check("/focus", "eq", `D/${id}/door-in`).use().wait(130).ahead(120).check("/area", "eq", "D/shower");
+}
+swim
+  .ahead(170)
+  .check("/area", "eq", "D/pool")
+  .check("/feet/1", "gt", 1.25)
+  .call("place", { at: pool(-1.2, 1.3, 10.05), yaw: 90, pitch: 0 })
+  .wait(10)
+  .check("/focus", "eq", "D/men/door-out")
+  .use()
+  .wait(130)
+  .ahead(110)
+  .check("/area", "eq", "D/men")
+  // The gate at the head of the other steps.
+  .call("place", { at: pool(9.65, -0.16, 24.4), yaw: 180, pitch: 0 })
+  .ahead(222)
+  .check("/feet/1", "gt", 1.25)
+  .check("/focus", "eq", "D/pool/gate")
+  .use()
+  .wait(130)
+  .ahead(150)
+  .check("/area", "eq", "D/pool")
+  .save(dir, "pool-in");
+
+// Into the water, slowly through it, and out again at each of the ladders; nowhere else.
+const wade = new Walk().call("place", { at: pool(20, 1.3, 1.8), yaw: 0, pitch: 0 }).ahead(240).check("/feet/1", "lt", 0.05).check("/area", "eq", "D/pool").turn(90).turn(90).ahead(700).check("/feet/1", "lt", 0.05);
+for (const [x, y, yaw] of [[13.2, 6, 180], [35.8, 6, 180], [13.2, 13, 0], [35.8, 13, 0]]) {
+  wade.call("place", { at: pool(x, 0.02, y), yaw, pitch: 0 }).ahead(480).check("/feet/1", "gt", 1.25);
+}
+wade.save(dir, "pool-wade");
+
+// A shower is turned on and off; and the room of the filters, which has its door at the back.
+new Walk()
+  .call("place", { at: pool(6.25, 1.3, 11.45), yaw: -90, pitch: -22 })
+  .wait(10)
+  .check("/focus", "eq", "D/shower/shower-a")
+  .use()
+  .check("/open", "eq", ["D/shower/shower-a"])
+  .use()
+  .check("/open", "eq", [])
+  .call("place", { at: pool(6.75, -0.16, -1.3), yaw: 0, pitch: 0 })
+  .wait(10)
+  .check("/focus", "eq", "D/plant/door")
+  .use()
+  .wait(130)
+  .ahead(130)
+  .check("/area", "eq", "D/plant")
+  .save(dir, "pool-plant");
+
+// From the classrooms to the swimming pool, on foot.
+new Walk()
+  .call("place", { at: [55.9, 0, -8.4], yaw: 0, pitch: 0 })
+  .wait(10)
+  .use()
+  .wait(140)
+  .ahead(268)
+  .turn(90)
+  .ahead(530)
+  .turn(90)
+  .ahead(950)
+  .check("/feet/1", "gt", 1.25)
+  .turn(-90)
+  .check("/focus", "eq", "D/women/door-out")
+  .save(dir, "pool-way");

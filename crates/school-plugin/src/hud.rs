@@ -97,6 +97,8 @@ impl Hud for Play {
             let verb = match (&usable.what.action, self.is_on(usable)) {
                 (Use::Switch { .. }, false) => "開燈",
                 (Use::Switch { .. }, true) => "關燈",
+                (Use::Flow { .. }, false) => "開水",
+                (Use::Flow { .. }, true) => "關水",
                 (_, false) => "開門",
                 (_, true) => "關門",
             };

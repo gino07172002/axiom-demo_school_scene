@@ -1,4 +1,4 @@
-// textures/sky.png, for site/sky.wgsl: large clouds in red, small ones in green, stars in blue. It
+// textures/sky.png, for site/shaders/sky.wgsl: large clouds in red, small ones in green, stars in blue. It
 // repeats without a seam. The engine reads pictures as sRGB, so the numbers are written that way.
 // `node textures/src/sky.mjs`
 import fs from "node:fs";

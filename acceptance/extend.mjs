@@ -101,6 +101,7 @@ const good = {
 
 const floor2 = (change) => (dir) => edit(dir, "site/floors/a-2f.json", (f) => void change(f));
 const classroom = (change) => (dir) => edit(dir, "kit/rooms/classroom.json", (r) => void change(r));
+const shower = (change) => (dir) => edit(dir, "kit/rooms/pool-shower.json", (r) => void change(r.use[0]));
 const gym = (change) => (dir) => edit(dir, "site/buildings/c.json", (b) => void change(b));
 // A1-5: what is changed, and what the refusal must say.
 const bad = {
@@ -115,8 +116,8 @@ const bad = {
   "a floor used twice": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.floors[1] = "a-1f")), "site/buildings/a.json: floors[1]: ", "used twice"],
   "a corridor bay that is not there": [floor2((f) => (f.corridor = { 13: "exit" })), "site/floors/a-2f.json: corridor.13: ", "13 bays wide"],
   "an unknown corridor": [floor2((f) => (f.corridor = { 0: "gate" })), "site/floors/a-2f.json: corridor.0: ", "no kind gate"],
-  "a building in a building": [annex([15, 0, 0], 0), "site/campus.json: buildings[3].at: ", "stands in buildings[0]"],
-  "a building outside the plot": [annex([100, 0, 0], 0), "site/campus.json: buildings[3].at: ", "outside the plot"],
+  "a building in a building": [annex([15, 0, 0], 0), "site/campus.json: buildings[4].at: ", "stands in buildings[0]"],
+  "a building outside the plot": [annex([100, 0, 0], 0), "site/campus.json: buildings[4].at: ", "outside the plot"],
   "an unknown module": [classroom((r) => (r.parts[1].mesh = "classroom.fitt")), "kit/rooms/classroom.json: parts[1].mesh: ", "no module classroom.fitt"],
   "an arrival inside a desk": [classroom((r) => (r.arrive.at = [2.7, 0, -0.8])), "kit/rooms/classroom.json: arrive: ", "stands inside"],
   "a start in the air": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.spawn.at[1] = 1)), "site/presentation.json: spawn: ", "no floor"],
@@ -130,7 +131,7 @@ const bad = {
   "an unknown backdrop": [(dir) => edit(dir, "site/campus.json", (c) => void (c.backdrop = ["site.farr"])), "site/campus.json: backdrop[0]: ", "no module site.farr"],
   "a lamp without a size": [(dir) => edit(dir, "kit/corridors.json", (c) => void (c.lamps.light.size = [4, 0])), "kit/corridors.json: lamps.light: ", "must be positive"],
   "an unknown thing on the roof": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.roof.parts[2].mesh = "roof.tnak")), "site/buildings/a.json: roof.parts[2].mesh: ", "no module roof.tnak"],
-  "a building askew": [annex([78, 0, 90], 30), "site/campus.json: buildings[3].yaw: ", "right angles"],
+  "a building askew": [annex([78, 0, 90], 30), "site/campus.json: buildings[4].yaw: ", "right angles"],
   "a window askew": [(dir) => edit(dir, "kit/rooms/club.json", (r) => void (r.daylight.yaw = 45)), "kit/rooms/club.json: daylight: ", "right angles"],
   "a room in a room": [gym((b) => (b.spaces[5].at = [0, 0, -9])), "site/buildings/c.json: spaces[6].at: ", "stands in spaces[5]"],
   "a room beside nothing": [gym((b) => (b.spaces[3].beside = "arenaa")), "site/buildings/c.json: spaces[3].beside: ", "no other space arenaa"],
@@ -138,6 +139,12 @@ const bad = {
   "a building of nothing": [gym((b) => (b.spaces = [])), "site/buildings/c.json: floors: ", "either floors or spaces"],
   "a hall on a storey": [floor2((f) => (f.bays[1].room = "arena")), "site/floors/a-2f.json: bays[1].room: ", "one of the spaces"],
   "a room with bays and a size": [classroom((r) => (r.size = [9, 3, 7])), "kit/rooms/classroom.json: bays: ", "instead of bays"],
+  "an unknown stream": [shower((u) => (u.action.stream = "poolshower.streem")), "kit/rooms/pool-shower.json: use[0].action.stream: ", "no module poolshower.streem"],
+  "a stream without a sound": [shower((u) => (u.action.hum = "rain")), "kit/rooms/pool-shower.json: use[0].action.hum: ", "no clip rain"],
+  "a pool upside down": [(dir) => edit(dir, "kit/rooms/pool.json", (r) => void (r.water.to[1] = -1)), "kit/rooms/pool.json: water: ", "from must be lower"],
+  "a shader for nothing": [(dir) => edit(dir, "site/materials.json", (m) => void (m["pool.watr"] = m["pool.water"])), "site/materials.json: pool.watr: ", "no module pool.watr"],
+  "a light for no parameter": [(dir) => edit(dir, "site/materials.json", (m) => void (m["pool.water"].lit = { lamp: 1 })), "site/materials.json: pool.water.lit: ", "no parameter lamp"],
+  "a sky without a shader": [(dir) => edit(dir, "site/materials.json", (m) => void delete m["sky.dome"]), "site/campus.json: sky: ", "no shader for sky.dome"],
   "a storey without a number": [high(7), "kit/rooms/stair.json: parts[5].mesh: ", "no module stair.number.7"],
 };
 
@@ -147,7 +154,7 @@ function copy(name, change, models) {
   fs.rmSync(dir, { recursive: true, force: true });
   for (const part of ["site", "kit", "audio"]) fs.cpSync(path.join(root, part), path.join(dir, part), { recursive: true });
   fs.mkdirSync(path.join(dir, "textures"));
-  fs.copyFileSync(path.join(root, "textures/sky.png"), path.join(dir, "textures/sky.png"));
+  for (const file of ["sky.png", "water.png"]) fs.copyFileSync(path.join(root, "textures", file), path.join(dir, "textures", file));
   const pack = path.join(dir, "content", "campus");
   fs.mkdirSync(pack, { recursive: true });
   for (const file of ["modules.json", "light.json"]) fs.copyFileSync(path.join(root, "content/campus", file), path.join(pack, file));
