@@ -92,6 +92,12 @@
 
 ![右下角的開門提示](docs/images/prompt-door.jpg)
 
+按 M 打開平面圖,黃色箭頭是現在的位置與方向。點建築物看各樓層,右側選樓層,點房間就會過去:
+
+| 校園全圖 | 有好幾層的建築物 |
+|---|---|
+| ![校園全圖](docs/images/map-campus.jpg) | ![管理棟的平面圖,右側選樓層](docs/images/map-level.jpg) |
+
 都是引擎的實際畫面,只裁掉上方的開發工具列。
 
 ## 目前進度
@@ -129,10 +135,11 @@
 | Shift | 跑 |
 | E、滑鼠左鍵 | 使用準心指到的東西(門、電燈開關) |
 | T | 切換時段 |
-| M | 回到標題 |
+| M | 打開或關閉平面圖 |
+| Backspace | 回到標題 |
 | Esc | 暫停 |
 
-標題畫面可選「自由移動」或「導覽模式」。
+標題畫面可選「自由移動」、「導覽模式」或「校園地圖」。手把:左右搖桿移動與看,A 使用、Y 切換時段、Back 平面圖、B 回到標題。
 
 ## 建置
 
@@ -147,14 +154,14 @@ node audio/render.mjs          # 音樂與音效(約 1 分鐘)
 scripts/build.ps1 -Kit         # Blender 模組、夜裡的燈光與世界(約 20 分鐘;只改描述檔時不加 `-Kit`)
 scripts/build.ps1 -Light       # 只重算夜裡的燈光(房間裡的位置或燈改了的時候)
 cargo run -p school-app        # 開始玩
-scripts/verify.ps1             # 不開視窗,自動走 24 條路線:樓梯到屋頂、門、開關、中庭到昇降口、管理棟、體育館、泳池與社團棟的每間房間、正門到球場等
+scripts/verify.ps1             # 不開視窗,自動走 26 條路線:樓梯到屋頂、門、開關、中庭到昇降口、管理棟、體育館、泳池與社團棟的每間房間、正門到球場、平面圖與快速移動等
 scripts/shots.ps1              # 固定機位截圖
 node acceptance/lights.mjs     # 產生時段切換、逐房開關燈的拍攝腳本
 node acceptance/coplanar.mjs   # 找出會閃爍的重疊表面
 node acceptance/visible.mjs    # 幾個視角送出多少、看得到多少
 node acceptance/materials.mjs  # 檢查每種材質的貼圖,更新 docs/MATERIALS.md
 acceptance/extend.ps1          # 在副本上換房間、加樓層、加一棟並走一遍,再確認寫錯會被拒絕
-acceptance/live.ps1            # 操作真實視窗並截圖
+acceptance/live.ps1            # 操作真實視窗並截圖(`-Map` 只測平面圖)
 acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
 node acceptance/cpu.mjs        # 處理器每格的時間花在哪個階段
 ```

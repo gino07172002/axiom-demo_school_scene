@@ -36,6 +36,9 @@ pub struct Placed {
 #[serde(deny_unknown_fields)]
 pub struct Building {
     pub id: String,
+    /// What the map calls one with `spaces`: the building and, after a space, the storey if another
+    /// file has the others. Absent: like its largest room. Storeys have names of their own.
+    pub name: Option<String>,
     /// Files in site/floors, from the ground up. A building has these or `spaces`.
     #[serde(default)]
     pub floors: Vec<String>,

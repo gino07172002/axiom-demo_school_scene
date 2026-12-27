@@ -1,5 +1,6 @@
 {
   "id": "D",
+  "name": "プール",
   "parts": [{ "mesh": "pool.outside" }, { "mesh": "roof.clock", "at": [8.7, 3.25, -3.6], "yaw": 90 }],
   "spaces": [
     { "id": "pool", "room": "pool", "at": [8.5, 0, 0], "beside": "shower" },

@@ -1,5 +1,6 @@
 {
   "id": "C",
+  "name": "体育館",
   "parts": [{ "mesh": "gym.outside" }],
   "spaces": [
     { "id": "arena", "room": "arena", "at": [6, 0, -7.5], "beside": "stage" },

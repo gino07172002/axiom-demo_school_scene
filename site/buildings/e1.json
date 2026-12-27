@@ -1,8 +1,9 @@
 {
   "id": "E-1F",
+  "name": "部室棟 1階",
   "parts": [{ "mesh": "clubhouse.outside" }],
   "spaces": [
-    { "id": "gallery", "room": "club-gallery", "at": [0, 0, 0], "name": "部室棟1樓" },
+    { "id": "gallery", "room": "club-gallery", "at": [0, 0, 0], "name": "部室棟 1階 走廊" },
     { "id": "101", "room": "clubroom-field", "at": [0, 0, -1.8], "name": "野球部", "beside": "gallery" },
     { "id": "102", "room": "clubroom-track", "at": [4.5, 0, -1.8], "name": "サッカー部", "beside": "gallery" },
     { "id": "103", "room": "clubroom-field", "at": [9, 0, -1.8], "name": "テニス部", "beside": "gallery" },

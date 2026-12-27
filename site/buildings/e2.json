@@ -1,7 +1,8 @@
 {
   "id": "E-2F",
+  "name": "部室棟 2階",
   "spaces": [
-    { "id": "gallery", "room": "club-gallery", "at": [0, 0, 0], "name": "部室棟2樓" },
+    { "id": "gallery", "room": "club-gallery", "at": [0, 0, 0], "name": "部室棟 2階 走廊" },
     { "id": "201", "room": "clubroom-band", "at": [0, 0, -1.8], "name": "軽音楽部", "beside": "gallery" },
     { "id": "202", "room": "clubroom-study", "at": [4.5, 0, -1.8], "name": "写真部", "beside": "gallery" },
     { "id": "203", "room": "clubroom-study", "at": [9, 0, -1.8], "name": "漫画研究部", "beside": "gallery" }

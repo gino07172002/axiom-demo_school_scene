@@ -1,6 +1,7 @@
 //! The system `school.play`.
 use crate::{
     args,
+    map::{view_of, View},
     probes::Probes,
     walk::{Input, Walker},
 };
@@ -13,13 +14,18 @@ use axiom_runtime::{
 };
 use glam::{Quat, Vec3};
 use rapier3d::prelude::ColliderHandle;
-use school_schema::{distance, Interact, Lamp, Site, Sky, TimeOfDay, Use, CAMERA, HUM, INTERACT, LIT, PROBE, SITE, SKY, STEPS, SUN, WADING};
+use school_schema::{distance, Interact, Lamp, Pose, Site, Sky, TimeOfDay, Use, CAMERA, HUM, INTERACT, LIT, PROBE, SITE, SKY, STEPS, SUN, WADING};
 use serde_json::{json, Value};
 use std::{any::Any, collections::{BTreeMap, HashMap}, sync::Arc};
 
 const REACH: f32 = 2.2;
 /// Seconds of a tour shot that are spent fading in and, again, fading out.
 const FADE: f32 = 0.7;
+/// Seconds until the picture is black on the way to somewhere else, and until it is back.
+const COVER: f32 = 0.35;
+const UNCOVER: f32 = 0.45;
+/// The longest it stays black for the reflections of the new place to be baked.
+const HOLD: f32 = 2.5;
 /// Half the width of what the sun's shadow covers around a room, or as much as a larger one needs.
 const ROOM_SHADOW: f32 = 13.0;
 /// The same elsewhere. The world has a larger one, by which the engine leaves out what casts a shadow.
@@ -37,6 +43,8 @@ pub enum Mode {
     /// The same moves with captions.
     Tour,
     Walk,
+    /// The plan of the campus lies over the picture.
+    Map,
     /// Nothing is drawn over the picture (screenshots).
     Photo,
 }
@@ -47,6 +55,7 @@ impl Mode {
             Mode::Title => "title",
             Mode::Tour => "tour",
             Mode::Walk => "walk",
+            Mode::Map => "map",
             Mode::Photo => "photo",
         }
     }
@@ -152,6 +161,59 @@ struct Change {
     seconds: f32,
 }
 
+/// Where a dark moment leads.
+enum Next {
+    Mode(Mode),
+    /// To a place, to walk there.
+    Go(Pose),
+}
+
+/// The picture goes black, something else happens, and it comes back.
+struct Curtain {
+    /// Absent once it has happened.
+    next: Option<Next>,
+    /// 0 = the picture, 1 = black.
+    dark: f32,
+    /// Seconds it has been black since.
+    held: f32,
+}
+
+impl Curtain {
+    fn to(next: Next) -> Self {
+        Self { next: Some(next), dark: 0.0, held: 0.0 }
+    }
+
+    /// What is to happen now that nothing can be seen. `ready`: the new place can be shown.
+    fn step(&mut self, seconds: f32, ready: bool) -> Option<Next> {
+        if self.next.is_some() {
+            self.dark = (self.dark + seconds / COVER).min(1.0);
+            return if self.dark >= 1.0 { self.next.take() } else { None };
+        }
+        if self.is_closed() {
+            self.held += seconds;
+            // What is missing at the new place is known only after a step there.
+            if self.held < 0.05 || !(ready || self.held >= HOLD) {
+                return None;
+            }
+        }
+        self.dark = (self.dark - seconds / UNCOVER).max(0.0);
+        None
+    }
+
+    fn is_closed(&self) -> bool {
+        self.dark >= 1.0
+    }
+
+    /// The person can do nothing until the picture comes back.
+    fn holds(&self) -> bool {
+        self.next.is_some() || self.is_closed()
+    }
+
+    fn is_over(&self) -> bool {
+        self.next.is_none() && self.dark <= 0.0
+    }
+}
+
 pub struct Play {
     pub site: Site,
     pub mode: Mode,
@@ -164,6 +226,13 @@ pub struct Play {
     pub lamps: Vec<bool>,
     pub shot: usize,
     pub shot_time: f32,
+    /// The sheet of the map that is open or was last.
+    pub view: View,
+    /// What the map lies over.
+    behind: Mode,
+    curtain: Option<Curtain>,
+    /// Probes are being baked.
+    baking: bool,
     walker: Walker,
     sun_slot: usize,
     camera_slot: usize,
@@ -245,6 +314,10 @@ impl Play {
             focus: None,
             shot: 0,
             shot_time: 0.0,
+            view: View::Campus,
+            behind: Mode::Title,
+            curtain: None,
+            baking: false,
             walker,
             sun_slot,
             camera_slot,
@@ -354,7 +427,7 @@ impl Play {
 
     /// Where the picture is taken from.
     pub fn look(&self) -> (Vec3, Vec3, Option<f32>) {
-        if self.mode == Mode::Walk || self.mode == Mode::Photo {
+        if !matches!(self.scene(), Mode::Title | Mode::Tour) {
             return (self.walker.eye(), self.walker.forward(), None);
         }
         let shot = &self.site.tour[self.shot];
@@ -369,11 +442,28 @@ impl Play {
 
     /// 0 = the picture, 1 = black, between two shots.
     pub fn fade(&self) -> f32 {
+        let curtain = self.curtain.as_ref().map_or(0.0, |c| c.dark);
         if !matches!(self.mode, Mode::Title | Mode::Tour) {
-            return 0.0;
+            return curtain;
         }
         let left = self.site.tour[self.shot].seconds - self.shot_time;
-        (1.0 - self.shot_time.min(left) / FADE).clamp(0.0, 1.0)
+        (1.0 - self.shot_time.min(left) / FADE).clamp(curtain, 1.0)
+    }
+
+    /// On the way to somewhere else: no menu is shown.
+    pub fn leaving(&self) -> bool {
+        self.curtain.is_some()
+    }
+
+    /// What is seen, be it through the map.
+    fn scene(&self) -> Mode {
+        if self.mode == Mode::Map { self.behind } else { self.mode }
+    }
+
+    /// Where the person stands and which way they look, in radians clockwise from north.
+    pub fn stand(&self) -> (Vec3, f32) {
+        let forward = self.walker.forward();
+        (self.walker.feet(), forward.x.atan2(-forward.z))
     }
 
     pub fn area(&self) -> Option<&school_schema::Area> {
@@ -488,7 +578,51 @@ impl Play {
         }
     }
 
+    /// Goes there through black; what is asked for meanwhile is not heard.
+    fn leave_for(&mut self, next: Next) {
+        if self.curtain.is_none() {
+            self.curtain = Some(Curtain::to(next));
+        }
+    }
+
+    /// The heading of the map.
+    pub fn sheet_name(&self) -> String {
+        match self.view {
+            View::Campus => self.site.title.clone(),
+            View::Level(building, level) => {
+                let building = &self.site.map.buildings[building];
+                format!("{} {}", building.name, building.levels[level].name).trim_end().to_owned()
+            }
+        }
+    }
+
+    fn close_map(&mut self) {
+        self.mode = self.behind;
+    }
+
+    fn draw_curtain(&mut self) {
+        let Some(curtain) = &mut self.curtain else { return };
+        let next = curtain.step(FIXED_DT, !self.baking);
+        if curtain.is_over() {
+            self.curtain = None;
+        }
+        match next {
+            Some(Next::Mode(mode)) => self.set_mode(mode),
+            Some(Next::Go(pose)) => {
+                self.set_mode(Mode::Walk);
+                self.walker.place(pose);
+            }
+            None => {}
+        }
+    }
+
     fn set_mode(&mut self, mode: Mode) {
+        if mode == Mode::Map {
+            if self.mode != Mode::Map {
+                self.behind = self.mode;
+            }
+            self.view = view_of(&self.site.map, self.area().map(|a| a.id.as_str()));
+        }
         self.mode = mode;
         self.focus = None;
         if matches!(mode, Mode::Title | Mode::Tour) {
@@ -515,10 +649,19 @@ impl Play {
             let next = (self.time + 1) % self.site.times.len();
             self.set_time(state, next, DUSK)?;
         }
-        if self.pressed(input, "title") && self.mode != Mode::Title {
-            self.set_mode(Mode::Title);
+        let (title, map) = (self.pressed(input, "title"), self.pressed(input, "map"));
+        self.draw_curtain();
+        let held = self.curtain.as_ref().is_some_and(Curtain::holds);
+        if self.curtain.is_none() {
+            match self.mode {
+                Mode::Map if title || map => self.close_map(),
+                Mode::Title | Mode::Walk | Mode::Tour if map => self.set_mode(Mode::Map),
+                Mode::Walk | Mode::Tour if title => self.leave_for(Next::Mode(Mode::Title)),
+                _ => {}
+            }
         }
         match self.mode {
+            _ if held => {}
             Mode::Title | Mode::Tour => {
                 self.shot_time += FIXED_DT;
                 if self.shot_time >= self.site.tour[self.shot].seconds {
@@ -543,17 +686,17 @@ impl Play {
                     self.activate(state, index)?;
                 }
             }
-            Mode::Photo => {}
+            Mode::Map | Mode::Photo => {}
         }
         self.move_doors(state);
         self.go_on(state, FIXED_DT)?;
         self.apply_lamps(state)?;
         let (eye, forward, _) = self.look();
-        let baking = self.probes.step(&self.site, &self.lamps, eye, forward, FIXED_DT);
+        self.baking = self.probes.step(&self.site, &self.lamps, eye, forward, FIXED_DT);
         if let Some(t) = state.transforms[self.probe_slot].as_mut() {
             t.position = eye.to_array();
         }
-        set_enabled(state, PROBE, baking)
+        set_enabled(state, PROBE, self.baking)
     }
 
     fn find_focus(&mut self) {
@@ -576,6 +719,8 @@ impl Play {
             "area_name": self.area().map(|a| a.name.as_str()),
             "focus": self.focus.map(|i| self.usables[i].id.as_str()),
             "shot": self.shot,
+            "sheet": (self.mode == Mode::Map).then(|| self.sheet_name()),
+            "dark": self.fade(),
             "bakes": self.probes.bakes(),
             "open": self.usables.iter().filter(|u| u.open).map(|u| u.id.as_str()).collect::<Vec<_>>(),
             "lamps_on": self.site.lamps.iter().zip(&self.lamps).filter(|(_, on)| **on).map(|(g, _)| g.id.as_str()).collect::<Vec<_>>(),
@@ -584,7 +729,36 @@ impl Play {
 
     fn run(&mut self, state: &mut RuntimeState, action: &str, args: &Value) -> Result<Value> {
         match action {
-            "mode" => self.set_mode(args::read::<args::SetMode>(args)?.mode),
+            "mode" => {
+                let wanted = args::read::<args::SetMode>(args)?;
+                if wanted.fade {
+                    self.leave_for(Next::Mode(wanted.mode));
+                } else {
+                    self.curtain = None;
+                    self.set_mode(wanted.mode);
+                }
+            }
+            "map" => {
+                let wanted = args::read::<args::ShowSheet>(args)?;
+                let view = match &wanted.building {
+                    None => View::Campus,
+                    Some(name) => {
+                        let index = self.site.map.buildings.iter().position(|b| b.name == *name);
+                        let index = index.with_context(|| format!("the map has no building {name}"))?;
+                        ensure!(wanted.level < self.site.map.buildings[index].levels.len(), "{name} has no level {}", wanted.level);
+                        View::Level(index, wanted.level)
+                    }
+                };
+                if self.mode != Mode::Map {
+                    self.set_mode(Mode::Map);
+                }
+                self.view = view;
+            }
+            "close_map" => {
+                if self.mode == Mode::Map {
+                    self.close_map();
+                }
+            }
             "time" => {
                 let wanted = args::time(args)?;
                 let index = match wanted.id {
@@ -611,11 +785,16 @@ impl Play {
                 self.apply_lamps(state)?;
             }
             "go" => {
-                let id = args::read::<args::UseIt>(args)?.id;
+                let args::Go { id, fade } = args::read(args)?;
                 let place = self.site.places.iter().find(|p| p.id == id);
-                self.walker.place(place.with_context(|| format!("there is no place {id}"))?.pose);
-                self.find_focus();
-                self.apply_lamps(state)?;
+                let pose = place.with_context(|| format!("there is no place {id}"))?.pose;
+                if fade {
+                    self.leave_for(Next::Go(pose));
+                } else {
+                    self.walker.place(pose);
+                    self.find_focus();
+                    self.apply_lamps(state)?;
+                }
             }
             "tour" => self.turn_page(args::tour(args)?.step),
             "inspect" => {}
@@ -719,7 +898,7 @@ impl RuntimeSystem for Play {
         self.walker.look(dx, dy);
     }
     fn pointer_allowed(&self) -> bool {
-        self.mode == Mode::Walk
+        self.mode == Mode::Walk && !self.curtain.as_ref().is_some_and(Curtain::holds)
     }
     fn hud(&self) -> Option<&dyn Hud> {
         Some(self)
@@ -735,6 +914,8 @@ impl RuntimeSystem for Play {
         (view.eye, view.forward, view.up) = (eye, forward, Vec3::Y);
         if let Some(fov) = fov {
             view.camera.projection = axiom_core::Projection::Perspective { fov_degrees: fov };
+            // From high up everything is far away, and lines on the ground would flicker through it.
+            view.camera.near = view.camera.near.max(eye.y * 0.04);
         }
         frame.scene_lights.extend(self.shining.iter().cloned());
         let template = &state.compiled.entities[self.probe_slot].reflection_probe;
@@ -789,6 +970,23 @@ mod tests {
         assert_eq!((half.azimuth, half.altitude), (365.0, 28.0), "the short way round");
         assert_eq!(noon.towards(evening, 0.5, true).intensity, 0.0, "one light sets before the other rises");
         assert_eq!(evening.towards(noon, 0.5, false).clock, 715.0, "clocks do not run backwards");
+    }
+
+    #[test]
+    fn a_curtain_opens_only_when_the_new_place_is_ready() {
+        let mut c = Curtain::to(Next::Mode(Mode::Walk));
+        let run = |c: &mut Curtain, seconds: f32, ready| (0..(seconds / FIXED_DT) as usize).filter_map(|_| c.step(FIXED_DT, ready)).count();
+        assert_eq!(run(&mut c, COVER * 0.9, true), 0, "nothing happens before it is black");
+        assert!(c.holds() && !c.is_closed());
+        assert_eq!(run(&mut c, 1.0, false), 1, "it happens once");
+        assert!(c.is_closed(), "it waits for what is baked");
+        run(&mut c, UNCOVER * 0.5, true);
+        assert!(!c.holds() && !c.is_over() && c.dark > 0.3 && c.dark < 0.7);
+        run(&mut c, UNCOVER, true);
+        assert!(c.is_over());
+        let mut stuck = Curtain::to(Next::Mode(Mode::Walk));
+        run(&mut stuck, COVER + HOLD + UNCOVER + 0.2, false);
+        assert!(stuck.is_over(), "but not for ever");
     }
 
     #[test]

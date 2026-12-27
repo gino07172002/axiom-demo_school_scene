@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use glam::{Quat, Vec3};
 use school_schema::{
-    distance, Area, Baked, Clock, Collider, Daylight, Distant, Interact, Lamp, LampGroup, Look, Place, Pose, Probe, ProbeKind, Shot,
+    distance, Area, Baked, Clock, Collider, Daylight, Distant, Interact, Lamp, LampGroup, Level, Look, Map, MapBuilding, Place, Pose, Probe, ProbeKind, Shot,
     Site, Use, Water, CAMERA, CAPABILITY, HUM, INTERACT, LIT, PROBE, SITE, SKY, STEPS, SUN, SYSTEM, WADING,
 };
 use serde_json::{json, Value};
@@ -202,6 +202,7 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
             spawn: p.spawn,
             areas: vec![],
             places: vec![],
+            map: Map::default(),
             colliders: vec![],
             lamps: vec![],
             daylights: vec![],
@@ -242,6 +243,7 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
         }
     }
     c.tour();
+    c.map();
     // A roof has no corridor, and the head of the stairs may be without lamps.
     for probe in &mut c.site.probes {
         probe.lamps.retain(|g| c.groups.contains_key(g));
@@ -302,6 +304,10 @@ impl<'a> Composer<'a> {
     /// A module with its colliders.
     fn place(&mut self, id: String, mesh: &str, frame: Frame, shadow: bool) -> Result<()> {
         let visual = self.mesh(&id, mesh, shadow)?;
+        if mesh.starts_with("tree.") {
+            let [x, _, z] = frame.point([0.0; 3]);
+            self.site.map.trees.push([x, z]);
+        }
         for solid in &self.source.kit.modules[mesh].colliders {
             let turn = frame.turn * Quat::from_rotation_x(solid.pitch.to_radians());
             self.owners.push(id.clone());
@@ -669,6 +675,51 @@ impl<'a> Composer<'a> {
         Ok(())
     }
 
+    /// The plan of the campus: what the descriptions say belongs together.
+    fn map(&mut self) {
+        let source = self.source;
+        let mut map = std::mem::take(&mut self.site.map);
+        let mut outdoors = vec![];
+        let mut level = |name: &str, areas: Vec<String>| {
+            // "本館 1階": the building, then the storey.
+            let (building, level) = name.split_once(' ').unwrap_or((name, ""));
+            let level = Level { name: level.trim().to_owned(), areas };
+            match map.buildings.iter_mut().find(|b| b.name == building) {
+                Some(b) => b.levels.push(level),
+                None => map.buildings.push(MapBuilding { name: building.to_owned(), levels: vec![level] }),
+            }
+        };
+        let on = |floor: &str| self.site.areas.iter().filter(|a| a.floor == floor).map(|a| a.id.clone()).collect::<Vec<_>>();
+        for (building, floors) in &source.buildings {
+            for floor in floors {
+                level(&floor.name, on(&floor.id));
+            }
+            if let Some(roof) = &building.roof {
+                level(&roof.name, on(&roof.id));
+            }
+            let id = |s: &crate::describe::Space| format!("{}/{}", building.id, s.id);
+            let outside = |s: &&crate::describe::Space| source.rooms[&s.room].outside;
+            outdoors.extend(building.spaces.iter().filter(outside).map(id));
+            let size = |s: &&crate::describe::Space| {
+                let [w, _, d] = source.rooms[&s.room].extent(source.kit.bay);
+                (w * d) as i32
+            };
+            // One without indoors is a part of the grounds.
+            if let Some(largest) = building.spaces.iter().filter(|s| !outside(s)).max_by_key(size) {
+                let name = building.name.as_ref().or(largest.name.as_ref()).unwrap_or(&source.rooms[&largest.room].name);
+                level(name, building.spaces.iter().map(id).collect());
+            }
+        }
+        let boxes = source.campus.ground.iter().filter_map(|g| Some((g, source.kit.modules.get(&g.mesh)?)));
+        let boxes: Vec<_> = boxes.map(|(g, m)| (g, Frame::new(g.at, g.yaw).around([m.min, m.max]))).collect();
+        let area = |[lo, hi]: &Box3| (hi[0] - lo[0]) * (hi[2] - lo[2]);
+        if let Some((_, [lo, hi])) = boxes.iter().max_by(|a, b| area(&a.1).total_cmp(&area(&b.1))) {
+            map.plot = [[lo[0], lo[2]], [hi[0], hi[2]]];
+        }
+        map.outdoors = outdoors;
+        self.site.map = map;
+    }
+
     /// The moves of the presentation, those of rooms put where the rooms are.
     fn tour(&mut self) {
         for stop in &self.source.presentation.tour {
@@ -984,7 +1035,7 @@ fn bindings() -> Value {
             "look.x": {"positive": "ArrowRight", "negative": "ArrowLeft"},
             "look.y": {"positive": "ArrowUp", "negative": "ArrowDown"}
         },
-        "buttons": {"use": "KeyE", "use.mouse": "MouseLeft", "run": "ShiftLeft", "time": "KeyT", "title": "KeyM"},
+        "buttons": {"use": "KeyE", "use.mouse": "MouseLeft", "run": "ShiftLeft", "time": "KeyT", "map": "KeyM", "title": "Backspace"},
         "capture_pointer": true,
         "gamepad": {
             "axes": {
@@ -993,7 +1044,7 @@ fn bindings() -> Value {
                 "look.x": {"positive": "PadRStickRight", "negative": "PadRStickLeft"},
                 "look.y": {"positive": "PadRStickUp", "negative": "PadRStickDown"}
             },
-            "buttons": {"use": "PadA", "run": "PadLS", "time": "PadY", "title": "PadB"}
+            "buttons": {"use": "PadA", "run": "PadLS", "time": "PadY", "map": "PadBack", "title": "PadB"}
         }
     })
 }

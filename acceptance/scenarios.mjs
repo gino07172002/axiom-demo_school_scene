@@ -383,7 +383,7 @@ new Walk()
   .call("place", { at: [-39.5, -0.16, 42], yaw: 270, pitch: 0 })
   .ahead(250)
   .check("/area", "eq", "G/hoops")
-  .save(dir, "yard");
+  .save(dir, "grounds");
 
 // Nobody leaves: at each side of the plot the wall holds.
 const wall = new Walk();
@@ -391,3 +391,39 @@ for (const [x, z, yaw, i, op, limit] of [[-20, 104, 180, 2, "lt", 110], [104, 60
   wall.call("place", { at: [x, -0.16, z], yaw, pitch: 0 }).ahead(620).check(`/feet/${i}`, op, limit).check("/feet/1", "gt", -0.3);
 }
 wall.save(dir, "wall");
+
+// The map: M opens it on the storey one is on, a place is reached through black, and nobody walks
+// or hears a second wish on the way.
+new Walk()
+  .call("place", { at: [10, 3.6, -8.8], yaw: 90, pitch: 0 })
+  .wait(10)
+  .press("map")
+  .check("/mode", "eq", "map")
+  .check("/sheet", "eq", "本館 2階")
+  .ahead(60)
+  .check("/feet/0", "lt", 10.1)
+  .press("map")
+  .check("/mode", "eq", "walk")
+  .press("map")
+  .call("map", {})
+  .check("/sheet", "eq", "県立青葉台高等学校")
+  .call("map", { building: "管理棟", level: 2 })
+  .check("/sheet", "eq", "管理棟 3階")
+  .call("go", { id: "B-3F/music", fade: true })
+  .call("go", { id: "D/pool", fade: true })
+  .check("/mode", "eq", "map")
+  .wait(45)
+  .check("/dark", "eq", 1)
+  .check("/mode", "eq", "walk")
+  .check("/area", "eq", "B-3F/music")
+  .wait(420)
+  .check("/dark", "eq", 0)
+  .check("/area", "eq", "B-3F/music")
+  .call("mode", { mode: "title", fade: true })
+  .wait(420)
+  .check("/mode", "eq", "title")
+  .call("mode", { mode: "walk", fade: true })
+  .check("/mode", "eq", "title")
+  .wait(420)
+  .check("/mode", "eq", "walk")
+  .save(dir, "map");

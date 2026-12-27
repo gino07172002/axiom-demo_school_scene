@@ -5,6 +5,8 @@ import path from "node:path";
 const LOOK_RATE = 2.2; // rad/s at full deflection, walk.rs
 const TURN_TICKS = 120;
 
+const saved = new Set();
+
 export class Walk {
   constructor() {
     this.tick = 1;
@@ -38,7 +40,10 @@ export class Walk {
     return this.hold({ "look.x": rate(right), "look.y": rate(up) }, TURN_TICKS);
   }
   use() {
-    return this.hold({ use: 1 }, 6);
+    return this.press("use");
+  }
+  press(button) {
+    return this.hold({ [button]: 1 }, 6);
   }
   check(pointer, op, value) {
     this.commands.push({
@@ -49,9 +54,12 @@ export class Walk {
     return this;
   }
   save(dir, name) {
+    const file = path.join(dir, name + ".json");
+    if (saved.has(file)) throw new Error(`two walks are called ${file}`);
+    saved.add(file);
     const last = { kind: "call", action: "school.inspect", args: {}, pointer: "/mode", op: "eq", value: "walk" };
     const scenario = { ticks: this.tick + 10, inputs: this.inputs, commands: this.commands, assertions: [{ kind: "finite" }, last] };
-    fs.writeFileSync(path.join(dir, name + ".json"), JSON.stringify(scenario, null, 1) + "\n");
+    fs.writeFileSync(file, JSON.stringify(scenario, null, 1) + "\n");
     console.log(name, scenario.ticks, "ticks");
   }
 }

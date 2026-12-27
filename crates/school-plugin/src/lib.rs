@@ -1,6 +1,7 @@
 //! The school as a playable place: walking, things to use, lamps, the time of day, the guided
 //! tour and the HUD. Content comes from `school-build`; nothing here knows a room by name.
 mod hud;
+mod map;
 mod play;
 mod probes;
 mod walk;
@@ -38,6 +39,22 @@ mod args {
     #[serde(deny_unknown_fields)]
     pub struct SetMode {
         pub mode: crate::play::Mode,
+        #[serde(default)]
+        pub fade: bool,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Go {
+        pub id: String,
+        #[serde(default)]
+        pub fade: bool,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct ShowSheet {
+        pub building: Option<String>,
+        #[serde(default)]
+        pub level: usize,
     }
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -111,7 +128,7 @@ fn authoring(r: &mut Registry) {
     let mut action = |name: &str, schema: Value, check: fn(&Value) -> Result<()>| {
         r.action(name, CAPABILITY, schema, check);
     };
-    action("school.mode", json!({"mode": "title | tour | walk | photo"}), |v| {
+    action("school.mode", json!({"mode": "title | tour | walk | map | photo", "fade?": "through black"}), |v| {
         args::read::<args::SetMode>(v).map(drop)
     });
     action(
@@ -130,9 +147,17 @@ fn authoring(r: &mut Registry) {
         json!({"at": "[x,y,z] feet", "yaw": "degrees clockwise from north", "pitch?": "degrees up"}),
         |v| args::place(v).map(drop),
     );
-    action("school.go", json!({"id": "a place of school.site: a room, corridor or roof"}), |v| {
-        args::read::<args::UseIt>(v).map(drop)
-    });
+    action(
+        "school.go",
+        json!({"id": "a place of school.site: a room, corridor or roof", "fade?": "through black, and walk there"}),
+        |v| args::read::<args::Go>(v).map(drop),
+    );
+    action(
+        "school.map",
+        json!({"building?": "its name in school.site; absent = the whole campus", "level?": "0 = the lowest"}),
+        |v| args::read::<args::ShowSheet>(v).map(drop),
+    );
+    action("school.close_map", json!({}), |v| args::read::<args::Nothing>(v).map(drop));
     action("school.tour", json!({"step": "1 | -1"}), |v| args::tour(v).map(drop));
     action("school.inspect", json!({}), |v| args::read::<args::Nothing>(v).map(drop));
     r.systems.insert(

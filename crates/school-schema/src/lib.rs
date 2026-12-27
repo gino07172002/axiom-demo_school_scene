@@ -31,6 +31,7 @@ pub struct Site {
     pub areas: Vec<Area>,
     /// Where one can be put: every room, corridor and roof.
     pub places: Vec<Place>,
+    pub map: Map,
     pub colliders: Vec<Collider>,
     pub lamps: Vec<LampGroup>,
     pub daylights: Vec<Daylight>,
@@ -75,6 +76,33 @@ pub struct Area {
     /// that can be seen from there. Absent: whatever is near them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shade: Option<[[f32; 3]; 2]>,
+}
+
+/// The plan of the campus. Lengths are metres east and south.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Map {
+    /// Opposite corners of the plot.
+    pub plot: [[f32; 2]; 2],
+    pub buildings: Vec<MapBuilding>,
+    /// Areas outdoors; those of a building are on its levels, too.
+    pub outdoors: Vec<String>,
+    pub trees: Vec<[f32; 2]>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MapBuilding {
+    pub name: String,
+    /// From below.
+    pub levels: Vec<Level>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Level {
+    pub name: String,
+    pub areas: Vec<String>,
 }
 
 /// `id` and `name` are those of the area.

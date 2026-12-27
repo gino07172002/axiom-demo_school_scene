@@ -64,6 +64,8 @@ PICTURES = {
     "yard-evening": ("shots/evening-out-yard", 34),
     "clubs-morning": ("shots/morning-clubs-front", 34),
     "band-morning": ("shots/morning-clubs-band", 34),
+    "map-campus": ("live/map-campus", 0),
+    "map-level": ("live/map-office", 0),
     "prompt-door": ("live/prompt-door", 100),
 }
 only = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else PICTURES
