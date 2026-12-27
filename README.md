@@ -129,6 +129,7 @@ node acceptance/materials.mjs  # 檢查每種材質的貼圖,更新 docs/MATERIA
 acceptance/extend.ps1          # 在副本上換房間、加樓層、加一棟並走一遍,再確認寫錯會被拒絕
 acceptance/live.ps1            # 操作真實視窗並截圖
 acceptance/perf.ps1            # 幀時間,同時記錄 GPU 時脈
+node acceptance/cpu.mjs        # 處理器每格的時間花在哪個階段
 ```
 
 `content/campus`、`audio/*.wav` 都由腳本產生,不進版控。
