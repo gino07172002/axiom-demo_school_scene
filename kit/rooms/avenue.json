@@ -1,0 +1,43 @@
+{
+  "name": "正門",
+  "size": [50, 7.4, 12],
+  "outside": true,
+  "parts": [
+    { "mesh": "avenue.shell" },
+    { "mesh": "avenue.fit" },
+    { "mesh": "tree.cherry.1", "at": [5.5, 0, -1.3], "yaw": 20 },
+    { "mesh": "tree.cherry.2", "at": [5.5, 0, -10.7], "yaw": 200 },
+    { "mesh": "tree.cherry.3", "at": [12.4, 0, -1.2], "yaw": 95 },
+    { "mesh": "tree.cherry.1", "at": [12.4, 0, -10.8], "yaw": 310 },
+    { "mesh": "tree.cherry.2", "at": [19.3, 0, -1.35], "yaw": 250 },
+    { "mesh": "tree.cherry.3", "at": [19.3, 0, -10.7], "yaw": 40 },
+    { "mesh": "tree.cherry.1", "at": [26.2, 0, -1.3], "yaw": 140 },
+    { "mesh": "tree.cherry.2", "at": [26.2, 0, -10.65], "yaw": 80 },
+    { "mesh": "tree.cherry.3", "at": [33.1, 0, -1.25], "yaw": 340 },
+    { "mesh": "tree.cherry.1", "at": [33.1, 0, -10.8], "yaw": 170 },
+    { "mesh": "tree.cherry.2", "at": [40, 0, -1.3], "yaw": 60 },
+    { "mesh": "tree.cherry.3", "at": [40, 0, -11], "yaw": 230 },
+    { "mesh": "tree.cherry.1", "at": [46.4, 0, -1.2], "yaw": 285 }
+  ],
+  "lamps": {
+    "fixture": "avenue.lamps",
+    "light": [
+      { "at": [9, 3.9, -2.2], "size": [0.5, 0.5], "intensity": 15, "range": 9 },
+      { "at": [22.8, 3.9, -9.8], "size": [0.5, 0.5], "intensity": 15, "range": 9 },
+      { "at": [36.6, 3.9, -2.2], "size": [0.5, 0.5], "intensity": 15, "range": 9 },
+      { "at": [47.6, 3.9, -9.8], "size": [0.5, 0.5], "intensity": 15, "range": 9 }
+    ]
+  },
+  "arrive": { "at": [6, 0, -6], "yaw": 90 },
+  "shots": [
+    { "from": { "eye": [1.6, 1.7, -4.4], "target": [30, 2.4, -6.4] }, "to": { "eye": [9, 1.8, -5.4], "target": [40, 2.6, -6.2] }, "seconds": 10, "fov": 62 },
+    { "from": { "eye": [30, 1.7, -7.4], "target": [0, 1.7, -6] }, "to": { "eye": [22, 1.6, -6.8], "target": [-4, 1.6, -6] }, "seconds": 9, "fov": 56 }
+  ],
+  "use": [
+    {
+      "id": "switch", "name": "路燈", "mesh": "switch.plate", "at": [0.62, 1.2, -2.15], "yaw": 90,
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

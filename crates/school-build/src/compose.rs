@@ -33,10 +33,11 @@ fn both([a, b]: Box3, [c, d]: Box3) -> Box3 {
     [round(Vec3::from(a).min(c.into())), round(Vec3::from(b).max(d.into()))]
 }
 
-/// `render.light.clip` for a light that ends in the walls around a box in the world.
-fn clip(at: [f32; 3], turn: Quat, [min, max]: Box3) -> Value {
+/// The box of a light that ends in the walls around a box in the world: half its size and its
+/// middle, along the axes of the light.
+fn clip(at: [f32; 3], turn: Quat, [min, max]: Box3) -> [[f32; 3]; 2] {
     let (min, max, back) = (Vec3::from(min) - WALL, Vec3::from(max) + WALL, turn.inverse());
-    json!({"half": round((back * ((max - min) / 2.0)).abs()), "offset": round(back * ((min + max) / 2.0 - Vec3::from(at)))})
+    [round((back * ((max - min) / 2.0)).abs()), round(back * ((min + max) / 2.0 - Vec3::from(at)))]
 }
 
 pub struct Built {
@@ -223,8 +224,8 @@ pub fn compose(source: &Source, problems: &mut Problems) -> Result<Built> {
         windows: vec![],
         lit: BTreeMap::new(),
     };
-    for mesh in &source.campus.ground {
-        c.place(format!("ground/{mesh}"), mesh, Frame::new([0.0; 3], 0.0), true)?;
+    for (n, part) in source.campus.ground.iter().enumerate() {
+        c.part(format!("ground/{}-{n}", part.mesh), None, part, &part.mesh, Frame::new([0.0; 3], 0.0))?;
     }
     for mesh in &source.campus.backdrop {
         c.place(format!("backdrop/{mesh}"), mesh, Frame::new([0.0; 3], 0.0), false)?;
@@ -527,7 +528,7 @@ impl<'a> Composer<'a> {
                 let (glass, rooms) = ([middle - half, middle + half], [x, x + width]);
                 self.windows.push(Glass { light, window: *window, glass, rooms, open: room.open });
             } else {
-                self.daylight(light, on.id, window, at.child(window.at, window.yaw), window.size[0], at.around(space), entry.reach)?;
+                self.daylight(light, on.id, window, at.child(window.at, window.yaw), window.size[0], at.around(space), entry.reach);
             }
         }
         for (i, facade) in (0..room.bays).filter_map(|i| Some((i, room.facade.as_ref()?))) {
@@ -543,7 +544,10 @@ impl<'a> Composer<'a> {
             let group = on.corridor.filter(|_| lamps.group.is_some()).unwrap_or(&id);
             self.light_of(format!("{id}/lamps"), by, "lamps");
             self.fixture(&id, group, on.id, lamps, at)?;
-            self.light(&id, group, lamps, at, None, entry.reach)?;
+            // At night light comes from pictures, and by day nobody sees that of a street lamp.
+            if !room.outside {
+                self.light(&id, group, lamps, at, None, entry.reach)?;
+            }
         }
         for (i, part) in room.uses.iter().enumerate() {
             let from = Origin { file: file.clone(), field: format!("use[{i}]") };
@@ -614,7 +618,7 @@ impl<'a> Composer<'a> {
             let [x, y, z] = window.at;
             let at = frame.child([length / 2.0 + x, y, z], 180.0);
             let hall = frame.around([[0.0, -0.3, CORRIDOR], [length, 3.4, -7.5]]);
-            self.daylight(format!("{corridor}/daylight"), &floor.id, window, at, length - bay + window.size[0], hall, reach)?;
+            self.daylight(format!("{corridor}/daylight"), &floor.id, window, at, length - bay + window.size[0], hall, reach);
         }
         let name = format!("{} 走廊", floor.name);
         self.area(&corridor, &name, "corridor", &floor.id, frame, [0.0, -0.3, -10.0], [length, 3.4, -7.5], None);
@@ -660,7 +664,7 @@ impl<'a> Composer<'a> {
         for Glass { light, window, glass: [from, to], rooms: [west, east], open } in runs {
             let at = frame.child([(from + to) / 2.0, window.at[1], window.at[2]], 0.0);
             let rooms = |depth| frame.around([[west, -0.3, depth], [east, 3.4, 0.0]]);
-            self.daylight(light, floor, &window, at, to - from, rooms(-7.5), rooms(if open { CORRIDOR } else { -7.5 }))?;
+            self.daylight(light, floor, &window, at, to - from, rooms(-7.5), rooms(if open { CORRIDOR } else { -7.5 }));
         }
         Ok(())
     }
@@ -751,8 +755,11 @@ impl<'a> Composer<'a> {
                 whole.into_iter().chain(spaces)
             })
             .collect();
-        let ground = self.source.campus.ground.iter().filter_map(|m| kit.modules.get(m));
-        let ground: Vec<_> = ground.map(|m| (m.min, m.max)).collect();
+        let ground = self.source.campus.ground.iter().filter_map(|g| Some((g, kit.modules.get(&g.mesh)?)));
+        let ground = ground.map(|(g, m)| Frame::new(g.at, g.yaw).around([m.min, m.max]));
+        // The largest thing on the list is what all others stand on; a crown may hang over the wall.
+        let area = |[lo, hi]: &Box3| (hi[0] - lo[0]) * (hi[2] - lo[2]);
+        let ground = ground.max_by(|a, b| area(a).total_cmp(&area(b)));
         for (n, (i, file, field, plot)) in plots.iter().enumerate() {
             for (k, other_file, other_field, other) in &plots[n + 1..] {
                 if plot.meets(other) {
@@ -763,7 +770,7 @@ impl<'a> Composer<'a> {
             let corners = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)];
             let on_ground = corners.iter().all(|(x, z)| {
                 let c = plot.center + plot.turn * Vec3::new(x * plot.half.x, 0.0, z * plot.half.z);
-                ground.iter().any(|(lo, hi)| (lo[0]..=hi[0]).contains(&c.x) && (lo[2]..=hi[2]).contains(&c.z))
+                ground.iter().any(|[lo, hi]: &Box3| (lo[0]..=hi[0]).contains(&c.x) && (lo[2]..=hi[2]).contains(&c.z))
             });
             if !on_ground {
                 problems.add(file, field, "a corner of the building is outside the plot");
@@ -815,37 +822,25 @@ impl<'a> Composer<'a> {
             let id = if n == 0 { format!("{id}/light") } else { format!("{id}/light-{n}") };
             let [min, max] = at.around([[x - w, y, z - d], [x + w, y, z + d]]);
             let group = self.groups.get_mut(group).with_context(|| format!("{id} belongs to no lamps"))?;
-            group.lights.push(Lamp { id: id.clone(), min, max });
             let (at, turn) = (at.point(l.at), at.turn * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
-            self.entity(
-                id,
-                json!({
-                    "core.transform": {"position": at, "rotation": turn.to_array().map(tidy)},
-                    "render.light": {
-                        "kind": "area", "color": [1.0, 0.95, 0.86], "intensity": l.intensity, "range": l.range,
-                        "area": {"shape": "rect", "size": [width, l.size[1]]}, "clip": clip(at, turn, reach)
-                    }
-                }),
-            )?;
+            let [half, offset] = clip(at, turn, reach);
+            group.lights.push(Lamp {
+                id, at, rotation: turn.to_array().map(tidy), size: [width, l.size[1]], color: [1.0, 0.95, 0.86],
+                intensity: l.intensity, range: l.range, half, offset, min, max,
+            });
         }
         Ok(())
     }
 
     /// The plugin gives it the colour and strength of the time of day.
     #[allow(clippy::too_many_arguments)]
-    fn daylight(&mut self, light: String, floor: &str, window: &Window, at: Frame, width: f32, [min, max]: Box3, reach: Box3) -> Result<()> {
-        self.site.daylights.push(Daylight { light: light.clone(), floor: floor.to_owned(), min, max });
-        self.entity(
-            light,
-            json!({
-                "core.transform": at.transform(),
-                "render.light": {
-                    "kind": "area", "intensity": 1.0, "range": window.range,
-                    "area": {"shape": "rect", "size": [width, window.size[1]]},
-                    "clip": clip(round(at.at), at.turn, reach)
-                }
-            }),
-        )
+    fn daylight(&mut self, id: String, floor: &str, window: &Window, at: Frame, width: f32, [min, max]: Box3, reach: Box3) {
+        let [half, offset] = clip(round(at.at), at.turn, reach);
+        let light = Lamp {
+            id, at: round(at.at), rotation: at.turn.to_array().map(tidy), size: [width, window.size[1]], color: [1.0; 3],
+            intensity: 1.0, range: window.range, half, offset, min, max,
+        };
+        self.site.daylights.push(Daylight { light, floor: floor.to_owned() });
     }
 
     fn usable(&mut self, id: &str, own: &str, corridor: Option<&str>, part: &UsePart, at: Frame, from: Origin) -> Result<()> {
@@ -944,7 +939,7 @@ impl<'a> Composer<'a> {
             }).collect();
             shaders["shaders"][name] = json!({"file": format!("{SHADERS}/{}", m.shader), "parameters": slots});
             let mut material = json!({
-                "shader": name, "alpha": if m.blend { "blend" } else { "opaque" },
+                "shader": name, "alpha": if m.blend { "blend" } else if m.mask { "inherit" } else { "opaque" },
                 "textures": m.textures.iter().map(|t| format!("{SHADERS}/{t}")).collect::<Vec<_>>()
             });
             shaders["materials"][name] = material.clone();

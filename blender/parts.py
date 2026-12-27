@@ -182,3 +182,20 @@ def plate(m, key, x0, z0, x1, z1, facing):
     if facing[0] == "north":
         uvs = [(1, 0), (0, 0), (0, 1), (1, 1)]
     upright(m, key, [(x0, z0), (x1, z0), (x1, z1), (x0, z1)], facing, uvs)
+
+
+def battens(name, places, axis, z, lit):
+    """Twin-tube fluorescent battens. The lit tubes are their own module, shown while on."""
+    m = Module(name)
+    # Always above everybody.
+    m.eyes = ((-60.0, -60.0, -8.0), (60.0, 60.0, min(2.6, z - 0.1)))
+    for x, y in places:
+        half = (0.62, 0.11) if axis == "x" else (0.11, 0.62)
+        if not lit:
+            m.box(x - half[0], y - half[1], z - 0.05, x + half[0], y + half[1], z, "steel.white", "top")
+        for side in (-0.055, 0.055):
+            # The glow covers the dark tube on every side.
+            half = 0.593 if lit else 0.59
+            start = (x - half, y + side, z - 0.075) if axis == "x" else (x + side, y - half, z - 0.075)
+            m.rod(start, axis, 2 * half, 0.0195 if lit else 0.016, "tube.on" if lit else "tube.off", 6)
+    return m

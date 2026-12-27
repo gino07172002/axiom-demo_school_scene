@@ -187,7 +187,7 @@ def _figured_wood(name, rgb, rough, contrast, seed, n=1024, worn=0.0, rings=7):
         rng = np.random.default_rng(seed + 9)
         marks = np.zeros((n, n))
         for _ in range(int(90 * worn)):
-            x, y, a, long_ = rng.random(), rng.random(), rng.uniform(0, np.pi), rng.uniform(0.02, 0.09)
+            x, y, a, long_ = rng.random(), rng.random(), rng.uniform(0, np.pi), rng.uniform(0.02, 0.12)
             t = np.linspace(0, 1, int(long_ * n * 1.5))
             bend = rng.uniform(-0.3, 0.3)
             px = ((x + long_ * t * np.cos(a + bend * t)) * n).astype(int) % n
@@ -387,35 +387,42 @@ def _faded(name, color, alpha, rough=1.0, rgb=None):
 
 
 COURT = (15.2, 28.2)  # metres that the picture of the lines covers
+TRACK = (94.0, 42.0)  # and the one of the running track
+STRAIGHT, INNER, LANES = 52.0, 15.3, 5  # 200 m along the inner edge, with a lane 1 m wide
+
+
+class _Lines:
+    """Lines on a floor, seen from above, north up. A picture, because from the other end of a hall a
+    line is thinner than a pixel: its smaller copies fade, where surfaces would break up."""
+
+    def __init__(self, size, wide, high, floor):
+        self.step = size[0] / wide
+        self.ys, self.xs = (np.arange(high) + 0.5) * size[1] / high - size[1] / 2, (np.arange(wide) + 0.5) * self.step - size[0] / 2
+        # What is transparent has the colour of the floor: the smaller copies mix it in.
+        self.rgb, self.alpha = np.empty((high, wide, 3), np.float32), np.zeros((high, wide), np.float32)
+        self.rgb[:] = floor
+
+    def paint(self, color, x0, y0, x1, y1, away):
+        """`away`: how far from the line's edge, positive outside, on the points of a part."""
+        cols = slice(*np.searchsorted(self.xs, (x0 - 0.05, x1 + 0.05)))
+        rows = slice(*np.searchsorted(self.ys, (y0 - 0.05, y1 + 0.05)))
+        cover = np.clip(0.5 - away(self.xs[None, cols], self.ys[rows, None]) / self.step, 0, 1)
+        self.rgb[rows, cols] += (np.array(color, np.float32) - self.rgb[rows, cols]) * (cover > 0)[..., None]
+        self.alpha[rows, cols] = np.maximum(self.alpha[rows, cols], cover * 0.95)
+
+    def line(self, color, x0, y0, x1, y1, thick=0.05):
+        (x0, x1), (y0, y1), h = sorted((x0, x1)), sorted((y0, y1)), thick / 2
+        self.paint(color, x0 - h, y0 - h, x1 + h, y1 + h, lambda x, y: np.maximum(np.abs(x - (x0 + x1) / 2) - (x1 - x0) / 2, np.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2) - h)
+
+    def arc(self, color, cx, cy, r, low, up, thick=0.05):
+        """The part of a circle between two heights."""
+        self.paint(color, cx - r - 0.1, low, cx + r + 0.1, up, lambda x, y: np.where((y >= low) & (y <= up), np.abs(np.hypot(x - cx, y - cy) - r) - thick / 2, 1.0))
 
 
 def _court():
-    """The lines on the floor of a gymnasium, seen from above, north up: basketball, volleyball across
-    it, and badminton twice. A picture, because from the other end of the hall a line is thinner than
-    a pixel: its smaller copies fade, where surfaces would break up."""
-    wide, high = 2048, 4096
-    sx, sy = COURT[0] / wide, COURT[1] / high
-    ys, xs = (np.arange(high) + 0.5) * sy - COURT[1] / 2, (np.arange(wide) + 0.5) * sx - COURT[0] / 2
-    # What is transparent has the colour of the floor: the smaller copies mix it in.
-    rgb, alpha = np.empty((high, wide, 3), np.float32), np.zeros((high, wide), np.float32)
-    rgb[:] = _srgb(188, 160, 118)
-
-    def paint(color, x0, y0, x1, y1, away):
-        """`away`: how far from the line's edge, positive outside, on the points of a part."""
-        cols = slice(*np.searchsorted(xs, (x0 - 0.05, x1 + 0.05)))
-        rows = slice(*np.searchsorted(ys, (y0 - 0.05, y1 + 0.05)))
-        cover = np.clip(0.5 - away(xs[None, cols], ys[rows, None]) / sx, 0, 1)
-        rgb[rows, cols] += (np.array(color, np.float32) - rgb[rows, cols]) * (cover > 0)[..., None]
-        alpha[rows, cols] = np.maximum(alpha[rows, cols], cover * 0.95)
-
-    def line(color, x0, y0, x1, y1, thick=0.05):
-        (x0, x1), (y0, y1), h = sorted((x0, x1)), sorted((y0, y1)), thick / 2
-        paint(color, x0 - h, y0 - h, x1 + h, y1 + h, lambda x, y: np.maximum(np.abs(x - (x0 + x1) / 2) - (x1 - x0) / 2, np.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2) - h)
-
-    def arc(color, cx, cy, r, low, up, thick=0.05):
-        """The part of a circle between two heights."""
-        paint(color, cx - r - 0.1, low, cx + r + 0.1, up, lambda x, y: np.where((y >= low) & (y <= up), np.abs(np.hypot(x - cx, y - cy) - r) - thick / 2, 1.0))
-
+    """The lines on the floor of a gymnasium: basketball, volleyball across it, and badminton twice."""
+    lines = _Lines(COURT, 2048, 4096, _srgb(188, 160, 118))
+    line, arc = lines.line, lines.arc
     green, white, black = (0.03, 0.24, 0.15), (0.92, 0.92, 0.9), (0.02, 0.02, 0.02)
     # badminton, 13.4 x 6.1 m
     for y in (-7.5, 7.5):
@@ -446,7 +453,92 @@ def _court():
         for x in (-6.6, 6.6):
             line(black, x, end, x, corner)
         arc(black, 0, ring, 6.75, *sorted((corner, ring + way * 7)))
-    return _faded("court.lines", (0.6, 0.5, 0.35), alpha, 0.45, rgb)
+    return _faded("court.lines", (0.6, 0.5, 0.35), lines.alpha, 0.45, lines.rgb)
+
+
+def _yard():
+    """Chalk on sand, a week old: five lanes round a small football field, and the ground that so many
+    feet have made darker."""
+    lines = _Lines(TRACK, 4096, 2048, _srgb(150, 130, 102))
+    white, half = (0.86, 0.86, 0.83), STRAIGHT / 2
+    for i in range(LANES + 1):
+        r = INNER + i
+        for way in (-1, 1):
+            lines.line(white, -half, way * r, half, way * r, 0.1)
+            lines.paint(white, *((half, -r - 0.1, half + r + 0.1, r + 0.1) if way > 0 else (-half - r - 0.1, -r - 0.1, -half, r + 0.1)), lambda x, y: np.where((x - way * half) * way >= 0, np.abs(np.hypot(x - way * half, y) - r) - 0.05, 1.0))
+    # where they finish, start, and hand over
+    for x in (-half + 4, half - 4):
+        lines.line(white, x, INNER, x, INNER + LANES, 0.1)
+    for i in range(LANES):
+        x = half - 4 - 3.1 * (i + 1)
+        lines.line(white, x, -INNER - i, x, -INNER - i - 1, 0.1)
+    # football for whoever stays on during the break
+    for x in (-24, 24):
+        lines.line(white, x, -12, x, 12, 0.12)
+        a, b = sorted((x, x - math.copysign(6.5, x)))
+        for y in (-6.5, 6.5):
+            lines.line(white, a, y, b, y, 0.12)
+        lines.line(white, x - math.copysign(6.5, x), -6.5, x - math.copysign(6.5, x), 6.5, 0.12)
+    for y in (-12, 12):
+        lines.line(white, -24, y, 24, y, 0.12)
+    lines.line(white, 0, -12, 0, 12, 0.12)
+    lines.arc(white, 0, 0, 4.5, -5, 5, 0.12)
+    big = noise(512, 463, 6, 5).repeat(4, 0).repeat(8, 1)
+    small = np.tile(noise(1024, 465, 40, 4), (2, 4))
+    chalk = lines.alpha * np.clip(0.5 + 1.6 * (big - 0.3) + 0.8 * (small - 0.5), 0.3, 1.0)
+    # how far a place is from the middle of the lanes, and from that of the field
+    x, y = np.maximum(np.abs(lines.xs) - half, 0)[None, :], lines.ys[:, None]
+    lane = np.clip(1.25 - np.abs(np.hypot(x, y) - INNER - 2.2) / 3.2, 0, 1)
+    field = np.clip(1.2 - np.hypot(lines.xs[None, :] / 26, y / 13), 0, 1)
+    feet = np.maximum(lane, field) * (0.1 + 0.5 * np.clip(big - 0.25, 0, 1)) * (0.75 + 0.5 * small)
+    return _faded("yard.lines", (0.3, 0.25, 0.18), np.maximum(chalk, feet * 0.95), 1.0, lines.rgb)
+
+
+def _worn():
+    """What years do to a yard: darker where it stays damp, paler where the wind has been."""
+    n = 1024
+    a, b = noise(n, 467, 3, 6), noise(n, 469, 24, 4)
+    v = np.clip((a - 0.5) * 2.4, -1, 1)
+    rgb = np.where(v[..., None] > 0, _srgb(118, 100, 78), _srgb(212, 196, 166)).astype(np.float32)
+    return _faded("ground.worn", (0.3, 0.25, 0.18), np.clip(np.abs(v) * (0.42 + 0.5 * b), 0, 0.6).astype(np.float32), 1.0, rgb)
+
+
+def _wheel():
+    """Of a bicycle, from the side: tyre, rim, spokes, hub."""
+    n = 256
+    yy, xx = (np.mgrid[0:n, 0:n] + 0.5) / n * 2 - 1
+    r, a = np.hypot(xx, yy), np.arctan2(yy, xx)
+    tyre, rim, hub = (r > 0.89) & (r < 0.985), (r > 0.83) & (r <= 0.89), r < 0.1
+    # each second spoke leaves the hub on the other side of it
+    turn = np.arcsin(np.clip(0.09 / np.maximum(r, 0.12), -1, 1))
+    spokes = np.zeros((n, n), bool)
+    for way in (-1, 1):
+        t = (a + way * turn) * 9 / math.pi
+        spokes |= np.abs(t - np.round(t)) * math.pi / 9 * r < 0.011
+    px = np.zeros((n, n, 4), np.float32)
+    px[..., :3] = _srgb(150, 152, 152)
+    px[tyre, :3] = _srgb(38, 38, 40)
+    px[rim | hub, :3] = _srgb(196, 198, 198)
+    px[..., 3] = tyre | rim | hub | (spokes & (r < 0.86))
+    image = bpy.data.images.new("wheel.c", n, n, alpha=True)
+    image.pixels.foreach_set(px.ravel())
+    image.pack()
+    return _cut_out("wheel", image, 0.6)
+
+
+def _blocks():
+    """A wall of concrete blocks, 40 x 20 cm, every second row half a block further; 1.6 m of it."""
+    n = 1024
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    row = np.floor(yy * 8)
+    u, v = (xx * 4 + 0.5 * (row % 2)) % 1, yy * 8 % 1
+    edge = np.minimum(np.minimum(u, 1 - u) * 0.4, np.minimum(v, 1 - v) * 0.2)
+    joint = np.clip(1 - (edge - 0.003) / 0.004, 0, 1)
+    pick = np.random.default_rng(471).uniform(0.93, 1.05, (8, 4))
+    each = pick[row.astype(int) % 8, np.floor(xx * 4 + 0.5 * (row % 2)).astype(int) % 4]
+    a, b = noise(n, 473, 70, 3), noise(n, 475, 3, 5)
+    shade = each * (1 + 0.16 * (a - 0.5) + 0.22 * (b - 0.5)) * (1 - 0.3 * joint)
+    return _textured("block", _srgb(150, 147, 140) * shade[..., None], a * 0.35 - joint * 1.2, 0.93, 0, 1.0, 1)
 
 
 def _twigs(name, rgb, n=256, leaves=95, seed=229):
@@ -468,6 +560,89 @@ def _twigs(name, rgb, n=256, leaves=95, seed=229):
     m = _cut_out(name, image, 0.9)
     m.use_backface_culling = False
     return m
+
+
+def _leaves(name, kind, tones, long, wide, count, seed, n=1024, fallen=False):
+    """Four squares of a twig with leaves, a square is 1.35 m; the last one is dark, for the inside
+    of a crown. `fallen`: the leaves lie anywhere, without twigs. `tones`: (share, colour), `long`, `wide`: of a leaf in metres."""
+    r = np.random.default_rng(seed)
+    px = np.zeros((n, n, 4), np.float32)
+    px[..., :3] = sum(share * _srgb(*rgb) for share, rgb in tones) / sum(share for share, _ in tones) * 0.8
+    half, metre = n // 2, n / 2 / 1.35
+    shares = np.cumsum([share for share, _ in tones]) / sum(share for share, _ in tones)
+
+    def put(ox, oy, x, y, reach, shade):
+        """The pixels around a point of a square, as offsets from it; `shade` tells colour and place."""
+        k = int(reach) + 2
+        x0, x1, y0, y1 = max(int(x) - k, 2), min(int(x) + k, half - 2), max(int(y) - k, 2), min(int(y) + k, half - 2)
+        if x1 <= x0 or y1 <= y0:
+            return
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        color, there = shade(xx - x, yy - y)
+        part = px[oy + y0 : oy + y1, ox + x0 : ox + x1]
+        part[there, :3] = np.clip(color[there], 0, 1)
+        part[there, 3] = 1
+
+    def leaf(ox, oy, x, y, turn, light):
+        rgb = _srgb(*tones[int(np.searchsorted(shares, r.random()))][1]) * light * r.uniform(0.82, 1.18)
+        size, bent = r.uniform(0.75, 1.15) * metre, r.uniform(0.75, 1.0)
+
+        def shade(dx, dy):
+            u = (dx * math.cos(turn) + dy * math.sin(turn)) / (long * size)
+            v = (dy * math.cos(turn) - dx * math.sin(turn)) / (wide * size * bent)
+            if kind == "fan":
+                away, a = np.hypot(u, v * wide / long), np.abs(np.arctan2(v * wide / long, u))
+                there = (a < 0.95) & (away < 1 - 0.05 * np.cos(a * 14) - 0.22 * (a < 0.07)) | (a < 0.12) & (away < 0.3)
+                vein = 0.06 * np.cos(np.arctan2(v, u) * 40)
+                return rgb * (0.86 + 0.3 * away + vein)[..., None], there
+            t = np.clip(u, 0, 1)
+            edge = 0.5 * np.sin(np.pi * t**0.85) ** 0.85 * (1 - 0.15 * t)
+            there = (u > 0) & (u < 1) & (np.abs(v) < edge)
+            # Its two halves lean differently, and the rib between them is pale.
+            tone = np.where(v > 0, 1.1, 0.9) - 0.12 * np.clip(np.abs(v) / np.maximum(edge, 0.01) - 0.7, 0, 1) + 0.22 * (np.abs(v) < 0.05)
+            return rgb * tone[..., None], there
+
+        put(ox, oy, x, y, long * size * 1.05, shade)
+
+    for cell in range(4):
+        ox, oy = (cell % 2) * half, (cell // 2) * half
+        dark = 0.55 if cell == 3 else 1.0
+        if fallen:
+            for _ in range(count):
+                leaf(ox, oy, *r.uniform(half * 0.05, half * 0.95, 2), r.uniform(0, math.tau), r.uniform(0.7, 1.1))
+            continue
+        # Twigs from the lower middle outwards; leaves along them, the ones behind first.
+        twigs = []
+        for k in range(9):
+            a = math.pi / 2 + (k - 4) * 0.27 + r.uniform(-0.1, 0.1)
+            length = half * (0.9 - 0.055 * abs(k - 4)) * r.uniform(0.82, 1.0)
+            twigs.append((a, length, r.uniform(-0.4, 0.4)))
+
+        def along(twig, t):
+            a, length, bend = twig
+            return half / 2 + math.cos(a + bend * t) * length * t * 0.92, half * 0.04 + math.sin(a + bend * t) * length * t
+
+        for depth, light in ((0, 0.52), (1, 0.8), (2, 1.08)):
+            if depth == 2:
+                for twig in twigs:
+                    for t in np.linspace(0, 0.95, 70):
+                        x, y = along(twig, t)
+                        thick = 3.2 * (1 - 0.7 * t)
+                        put(ox, oy, x, y, thick, lambda dx, dy: (np.broadcast_to(_srgb(84, 66, 50) * dark, (*dx.shape, 3)), np.hypot(dx, dy) < thick))
+            for _ in range(count):
+                twig = twigs[r.integers(len(twigs))]
+                t = r.uniform(0.12, 1.0) ** 0.7
+                x, y = along(twig, t)
+                spread = 0.05 * metre * (2.2 - depth * 0.6)
+                turn = twig[0] + r.choice((-1, 1)) * r.uniform(0.35, 1.5)
+                leaf(ox, oy, x + r.normal(0, spread), y + r.normal(0, spread), turn, light * dark)
+    if fallen:
+        # So few would vanish from a cut-out picture a few steps away.
+        return _faded(name, (0.3, 0.2, 0.1), px[..., 3], 1.0, px[..., :3])
+    image = bpy.data.images.new(name + ".c", n, n, alpha=True)
+    image.pixels.foreach_set(px.ravel())
+    image.pack()
+    return _cut_out(name, image, 1.0)
 
 
 def _wire(name, n, alpha, rgb=(0.55, 0.60, 0.57)):
@@ -514,6 +689,13 @@ def build():
     add("board.wool", lambda: _mottled("board.wool", (176, 168, 148), 0.16, 0.95, 1.4, 259, 256, first=90), 1 / 0.91)
     add("curtain.gym", lambda: _mottled("curtain.gym", (74, 98, 84), 0.08, 0.9, 0.4, 247, 128, first=24), 1.0, both=True)
     add("court.lines", _court)
+    add("yard.lines", _yard)
+    add("ground.worn", _worn, 1 / 37)
+    add("wheel", _wheel)
+    add("block", _blocks, 1 / 1.6)
+    add("turf", lambda: _mottled("turf", (84, 104, 68), 0.1, 0.97, 1.2, 477, 512, first=110), 0.6)
+    add("court.paint", lambda: _mottled("court.paint", (84, 106, 98), 0.07, 0.9, 1.0, 479, 512, first=90), 0.5)
+    add("soil", lambda: _mottled("soil", (124, 104, 82), 0.2, 0.97, 1.4, 481, 512, first=30), 0.4)
     add("net", lambda: _wire("net", 32, 0.95, (0.93, 0.93, 0.9)), 1.0)
     add("ball.orange", lambda: _mottled("ball.orange", (186, 96, 48), 0.08, 0.62, 0.6, 249, 128, first=48), 4.0)
     add("ball.volley", lambda: _mottled("ball.volley", (228, 214, 150), 0.08, 0.5, 0.2, 251, 64, first=6), 2.0)
@@ -615,6 +797,12 @@ def build():
     # Outside
     add("hedge", lambda: _mottled("hedge", (62, 84, 44), 0.95, 0.92, 4.0, 221, 256, first=24), 1.0)
     add("twigs", lambda: _twigs("twigs", (66, 90, 46)))
+    # Trees in the middle of October. What casts the shadow of leaves is not seen itself.
+    add("shade", lambda: _plain("shade", (0.2, 0.22, 0.12), 1.0, double=True))
+    add("leaves.cherry", lambda: _leaves("leaves.cherry", "long", ((7, (84, 98, 50)), (3.2, (112, 110, 54)), (1.5, (146, 110, 54)), (0.7, (140, 78, 50))), 0.095, 0.048, 130, 451))
+    add("leaves.oak", lambda: _leaves("leaves.oak", "long", ((6, (58, 82, 42)), (3, (76, 98, 48)), (1, (104, 118, 62))), 0.095, 0.036, 160, 453))
+    add("leaves.ginkgo", lambda: _leaves("leaves.ginkgo", "fan", ((4, (150, 158, 58)), (4, (196, 178, 58)), (2, (112, 134, 54))), 0.07, 0.07, 150, 455))
+    add("leaves.fallen", lambda: _leaves("leaves.fallen", "long", ((3, (178, 122, 56)), (3, (168, 88, 50)), (2, (198, 156, 78)), (1, (128, 118, 60))), 0.12, 0.06, 34, 457, fallen=True))
     add("lawn", lambda: _mottled("lawn", (104, 116, 66), 0.4, 0.95, 2.0, 223, 512, first=64), 0.4)
     add("bark", lambda: _mottled("bark", (92, 78, 64), 0.4, 0.92, 2.0, 225, 128, first=12), 1.0)
     add("rock", lambda: _mottled("rock", (132, 130, 124), 0.35, 0.85, 1.6, 227, 256, first=8), 0.6)

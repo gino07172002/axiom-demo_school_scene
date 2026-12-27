@@ -64,6 +64,8 @@
     }
   ],
   "tour": [
+    { "view": { "name": "青葉台高等學校", "from": { "eye": [-78, 38, 84], "target": [6, 0, 8] }, "to": { "eye": [-58, 24, 70], "target": [10, 2, 4] }, "seconds": 11, "fov": 54 } },
+    { "room": "F/gate" },
     { "view": { "name": "校舍南側", "from": { "eye": [62, 5.5, 33], "target": [26, 5.2, 0] }, "to": { "eye": [48, 3.2, 27], "target": [20, 5.8, 0] }, "seconds": 9, "fov": 46 } },
     { "view": { "name": "1樓走廊", "from": { "eye": [21.3, 1.55, -8.9], "target": [8, 1.45, -8.7] }, "to": { "eye": [13.5, 1.5, -8.9], "target": [0, 1.4, -8.7] }, "seconds": 9, "fov": 52 } },
     { "room": "A-1F/1-1" },
@@ -81,6 +83,12 @@
     { "room": "C/stage" },
     { "room": "D/pool" },
     { "room": "D/shower" },
+    { "room": "G/yard" },
+    { "room": "G/tennis" },
+    { "room": "E-1F/gallery" },
+    { "room": "E-2F/201" },
+    { "room": "G/hoops" },
+    { "room": "F/bikes" },
     { "view": { "name": "屋頂", "from": { "eye": [46, 13.4, -2.2], "target": [20, 11.6, -7] }, "to": { "eye": [38, 12.6, -2.6], "target": [12, 11.9, -6.5] }, "seconds": 9, "fov": 52 } }
   ]
 }

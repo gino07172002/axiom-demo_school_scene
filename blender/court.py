@@ -1,4 +1,4 @@
-"""The court between the two buildings: beds with clipped shrubs, junipers and two camphor trees,
+"""The court between the two buildings: beds with clipped shrubs and junipers,
 benches, a stone with the motto, flowers at the entrance. Lies on site.ground."""
 import math
 import random
@@ -72,17 +72,6 @@ def juniper(m, x, y, high, pick):
     m.solid(x - 0.4, y - 0.4, SOIL, x + 0.4, y + 0.4, 3.0)
 
 
-def camphor(m, x, y, pick):
-    """A broad tree: a trunk, three boughs, a crown of several bodies."""
-    top = (x + 0.1, y - 0.05, 2.7)
-    m.tube((x, y, SOIL - 0.05), top, 0.19, "bark", sides=8)
-    parts = [(0.0, 0.0, 5.3, 1.9), (1.5, 0.4, 4.3, 1.35), (-1.4, 0.7, 4.5, 1.4), (0.2, -1.5, 4.2, 1.35), (-0.3, 1.5, 4.8, 1.25)]
-    for dx, dy, z, r in parts:
-        m.tube(top, (x + dx * 0.8, y + dy * 0.8, z), 0.075, "bark", sides=5)
-        crown(m, x + dx, y + dy, [(r * 0.45, z - r * 0.62), (r * 0.9, z - r * 0.35), (r, z + r * 0.05), (r * 0.78, z + r * 0.5), (r * 0.42, z + r * 0.78), (0, z + r * 0.92)], pick, 11, 0.13, twigs=46, long=0.95)
-    m.solid(x - 0.2, y - 0.2, SOIL, x + 0.2, y + 0.2, 2.6)
-
-
 def bench(m, x, y0, y1, way):
     """Slats on two concrete feet; whoever sits there looks towards `way` along x."""
     z = GROUND
@@ -148,8 +137,6 @@ def site_court():
                 x += pick.uniform(1.15, 1.6)
         for x in (x0 + 1.15, x1 - 1.15):
             juniper(m, x, y1 - 1.2, pick.uniform(3.3, 3.9), pick)
-    camphor(m, 24.2, 21.0, pick)
-    camphor(m, 47.0, 21.3, pick)
     stone(m, 5.0, 22.6)
     for y in (17.2, 20.6):
         bench(m, 14.45, y, y + 1.8, -1)

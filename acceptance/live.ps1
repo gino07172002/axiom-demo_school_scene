@@ -2,6 +2,8 @@
 # to acceptance/out/live. Stops only the process it started.
 param([int]$Port = 4871, [switch]$Release)
 $ErrorActionPreference = 'Stop'
+# The game writes UTF-8; read as anything else, a name can swallow the quote after it.
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $root = Split-Path $PSScriptRoot -Parent
 $exe = Join-Path $root ("target\{0}\school.exe" -f $(if ($Release) { 'release' } else { 'debug' }))
 $out = Join-Path $root 'acceptance\out\live'

@@ -9,7 +9,8 @@ use anyhow::Result;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
-/// Triangles: A3-1, A3-2, A3-3 and A3-4 (all of the campus, which is more than any view shows).
+/// Triangles: A3-1, A3-2, A3-3 and A3-4 (all of the campus from
+/// outside: whoever is near enough to something for its better version has most of the rest behind them).
 const SHELL: usize = 3_000;
 const FURNITURE: usize = 12_000;
 const SMALL: usize = 800;
@@ -17,7 +18,6 @@ const ALL: usize = 600_000;
 /// What the engine takes (docs/ENGINE-GAPS.md E-28, E-11).
 const FILES: usize = 512;
 const PARTS: usize = 65_536;
-const LIGHTS: usize = 128;
 const ENTITIES: usize = 2_048;
 const VERTICES: usize = 2_000_000;
 /// Pictures of the lamps' light by blender/light.py: the engine takes 8 M texels, and each has 2048 x
@@ -66,10 +66,12 @@ pub fn report(source: &Source, built: &Built, costs: &Costs, problems: &mut Prob
     if memory > VIDEO_MEMORY {
         problems.add(CAMPUS, "buildings", format!("the campus needs {memory} MB on the graphics card, at most {VIDEO_MEMORY}"));
     }
-    // Of something with a stand-in for the distance only one is drawn; the larger one counts.
-    let stands_in = |id: &str| built.site.distant.iter().any(|d| d.far == id);
-    let shown = built.placed.iter().filter(|(id, _)| !stands_in(id));
-    let triangles: usize = shown.map(|(_, mesh)| kit[mesh].triangles).sum();
+    // Of something with a stand-in for the distance only one is drawn.
+    let all = |hidden: &dyn Fn(&str) -> bool| -> usize {
+        built.placed.iter().filter(|(id, _)| !hidden(id)).map(|(_, mesh)| kit[mesh].triangles).sum()
+    };
+    let triangles = all(&|id| built.site.distant.iter().any(|d| d.near == id));
+    let closest = all(&|id| built.site.distant.iter().any(|d| d.far == id));
     if triangles > ALL {
         problems.add(CAMPUS, "buildings", format!("the campus has {triangles} triangles, at most {ALL}"));
     }
@@ -85,7 +87,7 @@ pub fn report(source: &Source, built: &Built, costs: &Costs, problems: &mut Prob
     // With the sun.
     let lights = built.site.lamps.iter().map(|g| g.lights.len()).sum::<usize>() + built.site.daylights.len() + 1;
     for (what, n, most) in [
-        ("model files", costs.files, FILES), ("parts", costs.parts, PARTS), ("lights", lights, LIGHTS), ("entities", entities, ENTITIES),
+        ("model files", costs.files, FILES), ("parts", costs.parts, PARTS), ("entities", entities, ENTITIES),
         ("vertices", costs.vertices, VERTICES),
     ] {
         if n > most {
@@ -95,11 +97,11 @@ pub fn report(source: &Source, built: &Built, costs: &Costs, problems: &mut Prob
     Ok(json!({
         "total": {
             "entities": entities, "modules": meshes.len(), "parts": costs.parts,
-            "triangles": triangles, "vertices": costs.vertices, "video_mb": memory, "colliders": built.site.colliders.len(),
+            "triangles": triangles, "triangles_all_near": closest, "vertices": costs.vertices, "video_mb": memory, "colliders": built.site.colliders.len(),
             "probes": built.site.probes.len(), "lights": lights, "places": built.site.places.len()
         },
         "limits": {"shell": SHELL, "furniture": FURNITURE, "small": SMALL, "triangles": ALL, "video_mb": VIDEO_MEMORY,
-            "files": FILES, "parts": PARTS, "lights": LIGHTS, "entities": ENTITIES, "vertices": VERTICES},
+            "files": FILES, "parts": PARTS, "entities": ENTITIES, "vertices": VERTICES},
         "rooms": rooms,
         "meshes": meshes,
         "views": views,

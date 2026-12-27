@@ -19,6 +19,9 @@ const upper = (name, floor, x, eye, target, fov) => ({ name, eye: [x + eye[0], f
 const gym = (name, [x, h, y], [tx, th, ty], fov, floor = 0) => ({ name: "gym-" + name, eye: [70 + x, h, -7 - y], target: [70 + tx, th, -7 - ty], fov, floor });
 // The swimming pool, in the same way; most of it stands on its deck.
 const swim = (name, [x, h, y], [tx, th, ty], fov, floor = 1.3) => ({ name: "pool-" + name, eye: [67 + x, h, 20 - y], target: [67 + tx, th, 20 - ty], fov, floor });
+// Outdoors, in the metres of the campus, east and north; and the clubhouse in its own.
+const out = (name, [x, h, y], [tx, th, ty], fov, floor = -0.16) => ({ name: "out-" + name, eye: [x, h, -y], target: [tx, th, -ty], fov, floor });
+const clubs = (name, [x, h, y], [tx, th, ty], fov, floor = 0) => ({ name: "clubs-" + name, eye: [x - 60, h, 17 - y], target: [tx - 60, th, 17 - ty], fov, floor });
 const fixed = [
   { name: "facade-south", eye: [66, 7.5, 36], target: [28, 4.6, 0], fov: 50 },
   { name: "facade-near", eye: [15, 1.6, 15], target: [7, 6.6, 0], fov: 64 },
@@ -120,6 +123,27 @@ const fixed = [
   swim("way-in", [6.2, 1.5, 26.8], [10.2, 2.0, 19], 66, -0.16),
   swim("field", [30, 2.2, -16], [14, 2.6, 4], 62, -0.16),
   swim("above", [42, 14, -14], [18, 1, 11], 58, -0.16),
+  out("avenue", [-59.6, 1.5, 20.4], [-30, 2.6, 21.4], 64),
+  out("gate", [-41, 1.5, 21.8], [-62, 1.7, 21], 58),
+  out("street", [-69.4, 1.7, 12], [-60.5, 2.0, 23], 64),
+  out("bikes", [-12.8, 1.5, 34.2], [-26, 0.7, 36.4], 62),
+  out("yard", [60, 5.0, -31], [2, 0, -64], 58),
+  out("yard-back", [-22, 1.5, -78], [26, 4.6, -10], 60),
+  out("podium", [32, 1.5, -21], [25, 1.7, -8], 58),
+  out("fountain", [-1.5, 1.5, -13], [6, 0.8, -8], 60),
+  out("tennis", [69.4, 2.2, -27.4], [86, 0.4, -45], 62),
+  out("hoops", [-43, 1.6, -54.4], [-52, 2.0, -32], 62),
+  out("diamond", [74, 1.6, -78], [92, 1.2, -96], 62),
+  out("bars", [-46, 1.5, -72], [-55, 0.7, -81], 62),
+  out("trees", [-52, 1.5, -100], [-20, 2.6, -106], 62),
+  out("above", [-78, 38, -84], [6, 0, -8], 56),
+  clubs("front", [23.5, 1.5, -9.5], [8, 2.5, 2], 62, -0.16),
+  clubs("stairs", [23.2, 1.5, 9], [18.4, 2.0, 2.2], 62, -0.16),
+  clubs("gallery", [20.8, 4.4, 0.9], [3, 4.1, 1.3], 62, 2.9),
+  clubs("field", [0.7, 1.55, 2.4], [3.4, 0.8, 6.2], 72),
+  clubs("track", [5.2, 1.55, 2.4], [8.0, 0.8, 6.2], 72),
+  clubs("band", [0.8, 4.45, 2.5], [2.9, 3.5, 5.9], 72, 2.9),
+  clubs("study", [5.2, 4.45, 2.4], [8.0, 3.7, 6.2], 72, 2.9),
 ];
 const doors = [
   { ...swim("shower-on", [8.1, 2.85, 12.4], [5.4, 2.1, 8.4], 66), use: "D/shower/shower-a" },

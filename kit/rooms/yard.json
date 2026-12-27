@@ -1,0 +1,15 @@
+{
+  "name": "校庭",
+  "size": [99.5, 9, 75],
+  "outside": true,
+  "moonlit": true,
+  "parts": [
+    { "mesh": "yard.lines" },
+    { "mesh": "yard.fit" }
+  ],
+  "arrive": { "at": [58, 0, -66], "yaw": 200 },
+  "shots": [
+    { "from": { "eye": [88, 4.2, -8], "target": [44, 1.0, -34] }, "to": { "eye": [78, 3.0, -4], "target": [40, 1.6, -40] }, "seconds": 10, "fov": 56 },
+    { "from": { "eye": [66, 1.9, -61], "target": [58, 1.4, -72] }, "to": { "eye": [58, 1.8, -59], "target": [64, 2.2, -72] }, "seconds": 9, "fov": 56 }
+  ]
+}

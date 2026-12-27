@@ -21,6 +21,9 @@ const LOOK_PER_COUNT: f32 = 0.0022;
 /// Radians per second at full deflection of a stick or an arrow key.
 const LOOK_RATE: f32 = 2.2;
 const STRIDE: f32 = 0.78;
+/// Longer boxes are laid in pieces of at most this length: against one of a hundred metres the
+/// contacts of the capsule are so inexact that a person drifts sideways and slows down.
+const PIECE: f32 = 8.0;
 /// Whoever is this far down fell out of the site and starts again.
 const LOST: f32 = -20.0;
 
@@ -63,10 +66,15 @@ impl Walker {
         let mut colliders = ColliderSet::new();
         for s in solids {
             let turn = s.rotation.map_or(Quat::IDENTITY, Quat::from_array);
-            colliders.insert(
-                ColliderBuilder::cuboid(s.half[0], s.half[1], s.half[2])
-                    .position(iso(s.center.into(), turn)),
-            );
+            let whole = Vec3::from(s.half);
+            let count = (whole * 2.0 / PIECE).ceil().max(Vec3::ONE);
+            let half = whole / count;
+            let [nx, ny, nz] = count.as_uvec3().to_array();
+            for (x, y, z) in (0..nx).flat_map(|x| (0..ny).flat_map(move |y| (0..nz).map(move |z| (x, y, z)))) {
+                let place = half * (2.0 * Vec3::new(x as f32, y as f32, z as f32) + 1.0) - whole;
+                let at = Vec3::from(s.center) + turn * place;
+                colliders.insert(ColliderBuilder::cuboid(half.x, half.y, half.z).position(iso(at, turn)));
+            }
         }
         let me = colliders.insert(ColliderBuilder::capsule_y(HALF, RADIUS));
         let mut walker = Self {
@@ -262,6 +270,23 @@ mod tests {
         let mut shut = Walker::new(&[floor, slab([0.0, 1.0, -2.0], [2.0, 1.0, 0.1])], NORTH);
         go(&mut shut, 2.0);
         assert!((-1.68..-1.6).contains(&shut.feet().z), "{:?}", shut.feet());
+    }
+
+    #[test]
+    fn walks_straight_on_large_ground() {
+        for half in [20.0, 60.0, 86.0, 100.0] {
+            let ground = Solid { center: [24.0, -0.2, 25.0], half: [half, 0.2, half], rotation: None };
+            for k in 0..12 {
+                let at = [16.3 + 1.37 * k as f32, 0.0, 19.1 + 0.83 * k as f32];
+                let yaw = [0.0, 90.0, 180.0, 270.0, 33.0, 146.0][k % 6];
+                let mut w = Walker::new(&[ground.clone()], Pose { at, yaw, pitch: 0.0 });
+                go(&mut w, 4.0);
+                let way = w.feet() - Vec3::from(at);
+                let on = way.dot(w.forward());
+                let aside = (way - w.forward() * on).with_y(0.0).length();
+                assert!(aside < 0.005 && on > 8.95, "{half} m, {yaw}: {on} on, {aside} aside");
+            }
+        }
     }
 
     #[test]

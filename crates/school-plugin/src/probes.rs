@@ -2,12 +2,12 @@
 //! priority wherever they are (GAP: E-11). So the world has a single one, which is enabled only
 //! while others are baked, and the eight that count for where the viewer is are put into the
 //! picture here: the nearest corridors and rooms, and one for all other rooms of a storey.
+use crate::play::{scene_light, window_light};
 use axiom_core::{ReflectionProbeSource, RenderReflectionProbe};
 use axiom_runtime::{
-    presentation::{RenderFrame, SceneLight, SceneProbe},
-    world::RuntimeState,
+    presentation::{RenderFrame, SceneProbe},
 };
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use school_schema::{distance, ProbeKind, Site};
 use std::cell::Cell;
 
@@ -137,8 +137,9 @@ impl Probes {
     }
 
     /// Replaces the probes of the picture; true while it must show everything around. `lamps`:
-    /// those whose lights shine, none while their light comes from pictures.
-    pub fn extract(&self, site: &Site, lamps: &[bool], state: &RuntimeState, template: &RenderReflectionProbe, frame: &mut RenderFrame) -> bool {
+    /// those whose lights shine, none while their light comes from pictures. `sky`: the colour and
+    /// strength of what comes in through windows.
+    pub fn extract(&self, site: &Site, lamps: &[bool], sky: (Vec3, f32), template: &RenderReflectionProbe, frame: &mut RenderFrame) -> bool {
         // Before the world has its probe, the meshes of the picture are only those in sight.
         let batch = self.batch.as_ref().filter(|b| !frame.probes.is_empty() || b.left.get() == 0);
         let now = batch.filter(|b| b.left.get() > 0);
@@ -168,38 +169,29 @@ impl Probes {
         }
         let Some(batch) = now else { return self.batch.is_some() };
         batch.left.set(batch.left.get() - 1);
-        self.light_up(batch, site, lamps, state, frame);
+        self.light_up(batch, site, lamps, sky, frame);
         true
     }
 
     /// Adds the lamps and windows of the storey that is baked: the viewer's picture only has the
     /// few that shine where they are.
-    fn light_up(&self, batch: &Batch, site: &Site, lamps: &[bool], state: &RuntimeState, frame: &mut RenderFrame) {
+    fn light_up(&self, batch: &Batch, site: &Site, lamps: &[bool], sky: (Vec3, f32), frame: &mut RenderFrame) {
         let from: Vec<[f32; 3]> = batch.places.iter().map(|(_, b)| site.probes[b.key.probe].at).collect();
         let away = |min, max| from.iter().map(|p| distance(*p, min, max)).fold(f32::MAX, f32::min);
         let on = site.lamps.iter().zip(lamps).filter(|(g, on)| **on && g.floor == batch.floor);
-        let lit = on.flat_map(|(g, _)| &g.lights).map(|l| (away(l.min, l.max), &l.id));
-        let sky = frame.scene_lights.iter().any(|l| site.daylights.iter().any(|d| d.light == l.id));
-        let windows = site.daylights.iter().filter(|d| sky && d.floor == batch.floor);
-        let mut add: Vec<_> = lit.chain(windows.map(|d| (away(d.min, d.max), &d.light))).filter(|(d, _)| *d < LAMP_REACH).collect();
-        add.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
-        for (_, id) in add {
+        let lit = on.flat_map(|(g, _)| &g.lights).map(|l| (l, scene_light(l)));
+        let windows = site.daylights.iter().filter(|d| sky.1 > 0.0 && d.floor == batch.floor);
+        let windows = windows.map(|d| (&d.light, window_light(&d.light, sky)));
+        let add = lit.chain(windows).map(|(l, light)| (away(l.min, l.max), light));
+        let mut add: Vec<_> = add.filter(|(d, _)| *d < LAMP_REACH).collect();
+        add.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
+        for (_, light) in add {
             if frame.scene_lights.len() >= LIGHTS {
                 break;
             }
-            let Some(&slot) = state.compiled.indices.get(id) else { continue };
-            let (Some(light), Some(t)) = (&state.compiled.entities[slot].light, &state.transforms[slot]) else { continue };
-            if frame.scene_lights.iter().any(|l| l.id == *id) {
-                continue;
+            if !frame.scene_lights.iter().any(|l| l.id == light.id) {
+                frame.scene_lights.push(light);
             }
-            let turn = Quat::from_array(t.rotation);
-            frame.scene_lights.push(SceneLight {
-                id: id.clone(),
-                light: light.clone(),
-                position: t.position.into(),
-                direction: turn * Vec3::NEG_Z,
-                right: turn * Vec3::X,
-            });
         }
     }
 }

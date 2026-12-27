@@ -1,0 +1,23 @@
+{
+  "name": "部室棟廊道",
+  "size": [21.4, 2.6, 1.72],
+  "outside": true,
+  "parts": [
+    { "mesh": "clubgallery.shell" }
+  ],
+  "lamps": {
+    "fixture": "clubgallery.lamps",
+    "light": { "at": [9.1, 2.45, -0.9], "size": [14.8, 0.3], "intensity": 3.3, "range": 6 }
+  },
+  "arrive": { "at": [17, 0, -0.9], "yaw": 270 },
+  "shots": [
+    { "from": { "eye": [18.2, 1.6, -0.8], "target": [4, 1.3, -1.2] }, "to": { "eye": [14, 1.6, -0.8], "target": [0, 1.3, -1.2] }, "seconds": 8, "fov": 58 }
+  ],
+  "use": [
+    {
+      "id": "switch", "name": "廊道電燈", "mesh": "switch.plate", "at": [17.75, 1.2, -1.73], "yaw": 0,
+      "center": [0, 0, 0.01], "half": [0.1, 0.1, 0.02],
+      "action": { "kind": "switch", "group": "self" }, "sound": "switch"
+    }
+  ]
+}

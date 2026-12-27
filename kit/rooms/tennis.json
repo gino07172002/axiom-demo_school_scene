@@ -1,0 +1,21 @@
+{
+  "name": "テニスコート",
+  "size": [36, 4, 36],
+  "outside": true,
+  "moonlit": true,
+  "parts": [
+    { "mesh": "tennis.shell" },
+    { "mesh": "tennis.fit" }
+  ],
+  "arrive": { "at": [18, 0, -33.8], "yaw": 180 },
+  "shots": [
+    { "from": { "eye": [1.4, 2.4, -34.6], "target": [18, 0.6, -14] }, "to": { "eye": [4.4, 2.0, -33.6], "target": [22, 0.6, -14] }, "seconds": 9, "fov": 60 }
+  ],
+  "use": [
+    {
+      "id": "gate", "name": "球場的門", "mesh": "gate.tennis", "at": [17.43, 0, -35.9], "yaw": 0,
+      "center": [0.57, 1.05, 0], "half": [0.57, 1.05, 0.05],
+      "action": { "kind": "swing", "degrees": -95, "seconds": 1.0, "both_ways": true }, "sound": "door.swing"
+    }
+  ]
+}

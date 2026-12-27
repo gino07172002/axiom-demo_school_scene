@@ -18,18 +18,22 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import surfaces  # noqa: E402
 from parts import (  # noqa: E402
-    BACK, BAY, CEILING, CORRIDOR_CEILING, DEPTH, END, INTO_FACADE, MODULES, OPENING, STOREY, WALL, blackboard, letters, module, outer_wall, plate, wall_clock, window,
+    BACK, BAY, CEILING, CORRIDOR_CEILING, DEPTH, END, INTO_FACADE, MODULES, OPENING, STOREY, WALL, battens, blackboard, letters, module, outer_wall, plate, wall_clock, window,
 )
 from shapes import Module, lettering  # noqa: E402
 import admin  # noqa: E402,F401
 import annex  # noqa: E402,F401
+import clubhouse  # noqa: E402,F401
 import court  # noqa: E402,F401
-import gym  # noqa: E402,F401
+import gate  # noqa: E402,F401
+import gym  # noqa: E402
 import office  # noqa: E402,F401
 import pool  # noqa: E402,F401
 import roof  # noqa: E402,F401
 import special  # noqa: E402,F401
+import trees  # noqa: E402,F401
 import wc  # noqa: E402,F401
+import yard  # noqa: E402,F401
 
 # Where the eyes of anybody are who sees the inside of a classroom, also from the corridor and
 # through the windows: nobody sees the underside of a desk or the top of a lamp.
@@ -734,23 +738,6 @@ def art_tables():
 # --- lamps, doors, switches ---------------------------------------------------------------------
 
 
-def battens(name, places, axis, z, lit):
-    """Twin-tube fluorescent battens. The lit tubes are their own module, shown while on."""
-    m = Module(name)
-    # Always above everybody.
-    m.eyes = ((-60.0, -60.0, -8.0), (60.0, 60.0, min(2.6, z - 0.1)))
-    for x, y in places:
-        half = (0.62, 0.11) if axis == "x" else (0.11, 0.62)
-        if not lit:
-            m.box(x - half[0], y - half[1], z - 0.05, x + half[0], y + half[1], z, "steel.white", "top")
-        for side in (-0.055, 0.055):
-            # The glow covers the dark tube on every side.
-            half = 0.593 if lit else 0.59
-            start = (x - half, y + side, z - 0.075) if axis == "x" else (x + side, y - half, z - 0.075)
-            m.rod(start, axis, 2 * half, 0.0195 if lit else 0.016, "tube.on" if lit else "tube.off", 6)
-    return m
-
-
 CLASSROOM_LAMPS = [(x, y) for x in (1.9, 4.5, 7.1) for y in (1.7, 4.0, 6.2)]
 CORRIDOR_LAMPS = [(BAY / 2, (DEPTH + BACK) / 2)]
 STAIR_LAMPS = [(BAY / 2, 6.3)]
@@ -762,6 +749,7 @@ GYM_HALL_LAMPS = [(x, y) for x in (2.0, 5.0, 8.0) for y in (2.2, 5.4)]
 GYM_STORE_LAMPS = [(x, y) for x in (3.0, 8.75, 14.5) for y in (2.2, 5.4)]
 CHANGING_LAMPS = [(1.55, 2.2), (1.55, 5.2), (4.45, 2.2), (4.45, 5.2)]
 CLUB_LAMPS = [(1.6, 3.0), (4.2, 3.0)]
+BIKE_LAMPS = [(x, y) for x in (3.0, 8.3, 13.7, 19.0) for y in gate.ROWS]
 WAY_LAMPS = [(x, 1.2) for x in (2.6, 7.5, 12.4)]
 STAFF_LAMPS = [(x, y) for x in (1.7, 3.1, 4.7, 6.3, 7.9, 9.5, 11.7) for y in (2.2, 4.6, 6.4)]
 for _name, _places, _axis, _z in (
@@ -777,6 +765,7 @@ for _name, _places, _axis, _z in (
     ("changing.lamps", CHANGING_LAMPS, "y", gym.LOW),
     ("club.lamps", CLUB_LAMPS, "y", gym.LOW),
     ("way.lamps", WAY_LAMPS, "x", 3.05),
+    ("bikes.lamps", BIKE_LAMPS, "x", 2.4),
     ("poolshower.lamps", pool.SHOWER_LAMPS, "y", pool.HIGH),
     ("poolroom.lamps", pool.ROOM_LAMPS, "y", pool.HIGH),
     ("poolplant.lamps", pool.PLANT_LAMPS, "x", pool.TOP),
@@ -993,38 +982,42 @@ for _level in range(1, 7):
 # --- site ---------------------------------------------------------------------------------------
 
 
+PLOT = (-62, -110, 110, 60)
+GATE = (17.7, 24.7)  # the opening in its west wall (gate.py)
+
+
 @module("site.ground")
 def site_ground():
     m = Module("site.ground")
     z = -0.16
-    x0, y0, x1, y1 = -90, -110, 110, 60
+    x0, y0, x1, y1 = PLOT
     m.box(x0, y0, z - 0.4, x1, y1, z, "ground.sand", "bottom", solid=True)
-    m.box(-6, -4.2, z, 65, 14.5, z + 0.012, "asphalt", "bottom")
-    for y in (-4.32, 14.5):
-        m.box(-6, y, z, 65, y + 0.12, z + 0.05, "cement", "bottom")
+    # Lies on all of it, in strips: what is near and what is far away at once is drawn in poor order.
+    for a, b, c, d in ((x0, y0, x1, -4.3), (x0, -4.3, -12, 60), (-12, 46.7, x1, 60), (65, 6.4, x1, 46.7), (-4.3, 14.7, 9, 27.8), (13.5, 14.7, 65, 27.8)):
+        gym.level(m, "ground.worn", a, b, c, d, z + 0.004)
+    # around the main building, around the administration building, and between them
+    m.box(-12, -4.2, z, 65, 14.5, z + 0.012, "asphalt", "bottom")
+    m.box(-12, 28.0, z, 65, 46.5, z + 0.012, "asphalt", "bottom")
+    m.box(-12, 14.5, z, -4.42, 28.0, z + 0.012, "asphalt", "bottom north south")
+    m.box(9.2, 14.62, z, 13.3, 28.0, z + 0.012, "asphalt", "bottom north south")
+    for a, y, b in ((-12, -4.32, 65), (-4.3, 14.5, 9.2), (13.3, 14.5, 65), (-4.3, 27.88, 9.2), (13.3, 27.88, 65), (-12, 46.5, 65)):
+        m.box(a, y, z, b, y + 0.12, z + 0.05, "cement", "bottom")
+    for x, a, b in ((-12.12, -4.32, 17.95), (-12.12, 24.45, 31.0), (-12.12, 40.0, 46.62), (-4.42, 14.5, 28.0), (9.08, 14.62, 28.0), (13.3, 14.62, 28.0)):
+        m.box(x, a, z, x + 0.12, b, z + 0.05, "cement", "bottom")
     # the gutter below the eaves, with its gratings
     m.box(-0.5, -1.05, z + 0.012, 59, -0.75, z + 0.03, "cement", "bottom")
     for i in range(14):
         m.box(1.5 + 4.5 * i - 0.25 if i < 13 else 58.2, -1.02, z + 0.03, 1.5 + 4.5 * i + 0.25 if i < 13 else 58.7, -0.78, z + 0.034, "steel", "bottom")
-    # around the administration building, and the way there across the court
-    m.box(-6, 28.0, z, 65, 46.5, z + 0.012, "asphalt", "bottom")
-    m.box(9.2, 14.62, z, 13.3, 28.0, z + 0.012, "asphalt", "bottom north south")
-    for x in (9.08, 13.3):
-        m.box(x, 14.62, z, x + 0.12, 28.0, z + 0.05, "cement", "bottom north south")
-    for a, b in ((-6, 9.2), (13.3, 65)):
-        m.box(a, 27.88, z, b, 28.0, z + 0.05, "cement", "bottom")
-    m.box(-6, 46.5, z, 65, 46.62, z + 0.05, "cement", "bottom")
     # to the swimming pool and the gymnasium
     m.box(65, -1.2, z, 104, 6.2, z + 0.012, "asphalt", "bottom west")
     for x0_, x1_, y in ((65, 104, 6.2), (69.5, 75.6, -1.32), (77.2, 104, -1.32)):
         m.box(x0_, y, z, x1_, y + 0.12, z + 0.05, "cement", "bottom")
-    # the lanes of the sports field
-    for i in range(3):
-        m.box(-30, -30 - 1.25 * i, z, 75, -29.95 - 1.25 * i, z + 0.006, "paper", "bottom")
-    # concrete block wall around the plot
-    for a in ((x0, y0, x1, y0 + 0.15), (x0, y1 - 0.15, x1, y1), (x0, y0 + 0.15, x0 + 0.15, y1 - 0.15), (x1 - 0.15, y0 + 0.15, x1, y1 - 0.15)):
-        m.box(a[0], a[1], z, a[2], a[3], 1.5, "cement", "bottom")
-        m.solid(a[0], a[1], z, a[2], a[3], 4.0)
+    # a wall of concrete blocks around the plot
+    walls = [(x0, y0, x1, y0 + 0.15), (x0, y1 - 0.15, x1, y1), (x1 - 0.15, y0 + 0.15, x1, y1 - 0.15), (x0, y0 + 0.15, x0 + 0.15, GATE[0] - 0.3), (x0, GATE[1] + 0.3, x0 + 0.15, y1 - 0.15)]  # into the pillars
+    for a, b, c, d in walls:
+        m.box(a, b, z, c, d, 1.44, "block", "bottom")
+        m.box(a - 0.04, b - 0.04, 1.44, c + 0.04, d + 0.04, 1.51, "cement")
+        m.solid(a, b, z, c, d, 4.0)
     return m
 
 
@@ -1075,8 +1068,8 @@ def site_far():
     Nobody gets there."""
     m = Module("site.far")
     pick = random.Random(23)
-    x0, y0, x1, y1 = -90, -110, 110, 60
-    cx, cy, z = (x0 + x1) / 2, (y0 + y1) / 2, -0.3
+    x0, y0, x1, y1 = PLOT
+    cx, cy, z = 24, -25, -0.3
     m.eyes = ((x0, y0, 0.0), (x1, y1, 16.0))
     m.box(-340, -340, z - 1, 360, y0, z, "far.field", "bottom north south east west")
     m.box(-340, y1, z - 1, 360, 330, z, "far.field", "bottom north south east west")
@@ -1087,13 +1080,12 @@ def site_far():
         """A place some metres beyond the wall."""
         away, side = pick.uniform(low, high), pick.random()
         if side < 0.4:
-            return pick.uniform(x0 - 30, x1 + 30), y0 - away
+            return pick.uniform(-120, x1 + 30), y0 - 6 - away
         if side < 0.7:
-            return pick.uniform(x0 - 30, x1 + 30), y1 + away
-        return (x0 - away if side < 0.85 else x1 + away), pick.uniform(y0, y1)
+            return pick.uniform(-120, x1 + 30), y1 + away
+        return (x0 - 12 - away if side < 0.85 else x1 + away), pick.uniform(y0, y1)
 
-    for _ in range(90):
-        x, y = outside(8, 75)
+    def house(x, y, pick):
         w, d, h = pick.uniform(3.5, 6), pick.uniform(3, 4.5), pick.choice((3.2, 5.8, 5.8, 6.2))
         roof = pick.choice(FAR["roofs"])
         flats = pick.random() < 0.12
@@ -1108,12 +1100,15 @@ def site_far():
             drawn(m, side if k % 2 else front, [(*a, z), (*b, z), (*b, z + h), (*a, z + h)])
         if flats:
             m._face("cement", [(*p, z + h) for p in ring], ring)
-            continue
+            return
         top, e, o = z + h + 1.9, w + 0.4, d + 0.5
         drawn(m, roof, [(x - e, y - o, z + h), (x + e, y - o, z + h), (x + e, y, top), (x - e, y, top)])
         drawn(m, roof, [(x + e, y + o, z + h), (x - e, y + o, z + h), (x - e, y, top), (x + e, y, top)])
         drawn(m, side, [(x + w, y - d, z + h), (x + w, y + d, z + h), (x + w, y, top - 0.1)])
         drawn(m, side, [(x - w, y + d, z + h), (x - w, y - d, z + h), (x - w, y, top - 0.1)])
+
+    for _ in range(90):
+        house(*outside(8, 75), pick)
     for _ in range(90):
         x, y = outside(3, 60)
         w, h, tree = pick.uniform(2.4, 3.8), pick.uniform(5.2, 8.4), pick.choice(FAR["trees"])
@@ -1124,8 +1119,13 @@ def site_far():
             foot = [(x - w * c, y - w * o), (x + w * c, y + w * o)]
             corners = [(*foot[0], z), (*foot[1], z), (*foot[1], z + h), (*foot[0], z + h)]
             drawn(m, tree, corners, [(0, 0, 1)] * 4)
+    # across the street
+    more = random.Random(29)
+    for _ in range(12):
+        house(x0 - more.uniform(18, 40), more.uniform(y0, y1), more)
     n = 60
-    for radius, low, high, key in ((255, 9, 24, "far.hill"), (315, 24, 52, "far.hill.b")):
+    # No corner of the plot may be further from them than sky.dome is wide.
+    for radius, low, high, key in ((216, 8, 21, "far.hill"), (264, 20, 44, "far.hill.b")):
         tops = [low + (high - low) * (0.5 + 0.32 * math.sin(5 * t) + 0.18 * math.sin(11 * t + radius)) for t in (2 * math.pi * i / n for i in range(n))]
         ring = [(cx + radius * math.cos(2 * math.pi * i / n), cy + radius * math.sin(2 * math.pi * i / n)) for i in range(n)]
         for i in range(n):
@@ -1196,6 +1196,7 @@ with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 TEXELS = {
     "arena.shell": 256, "arena.lines": 64, "gymstair.shell": 32, "classroom.desks.far": 64,
     **{room + ".shell": 144 for room in ("men", "women", "club", "lobby", "gymhall", "gymstore", "way", "poolmen", "poolwomen", "poolshower", "poolplant")},
+    "avenue.shell": 256, "avenue.fit": 160, "bikes.shell": 128, "bikes.row.1": 72, "bikes.row.2": 72, "clubroom.shell": 144, "clubgallery.shell": 112,
     "pool.shell": 256, "pool.fence": 96, "pool.fit": 192,
     **{room + ".shell": 160 for room in ("office", "principal", "wide", "wc", "small")},
 }
@@ -1230,7 +1231,9 @@ def lit_by_lamps(root):
 
     for path in glob.glob(os.path.join(root, "kit", "rooms", "*.json")):
         with open(path, encoding="utf-8") as f:
-            of(json.load(f))
+            room = json.load(f)
+        if not room.get("moonlit"):
+            of(room)
     with open(os.path.join(root, "kit", "corridors.json"), encoding="utf-8") as f:
         corridors = json.load(f)
     for kind in [corridors, *corridors["kinds"].values()]:

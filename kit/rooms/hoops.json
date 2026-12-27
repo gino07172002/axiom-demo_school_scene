@@ -1,0 +1,14 @@
+{
+  "name": "バスケットコート",
+  "size": [17, 4.5, 30],
+  "outside": true,
+  "moonlit": true,
+  "parts": [
+    { "mesh": "hoops.shell" },
+    { "mesh": "hoops.fit" }
+  ],
+  "arrive": { "at": [8.5, 0, -15], "yaw": 180 },
+  "shots": [
+    { "from": { "eye": [16.2, 2.2, -28], "target": [7, 1.6, -6] }, "to": { "eye": [14.2, 1.9, -25], "target": [7.6, 1.9, -4] }, "seconds": 8, "fov": 60 }
+  ]
+}

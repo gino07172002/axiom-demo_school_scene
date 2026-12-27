@@ -108,7 +108,7 @@ new Walk()
   .wait(140)
   .ahead(214)
   .turn(90)
-  .ahead(583)
+  .ahead(511)
   .turn(-90)
   .ahead(1050)
   .check("/feet/2", "lt", -31)
@@ -312,3 +312,82 @@ new Walk()
   .turn(-90)
   .check("/focus", "eq", "D/women/door-out")
   .save(dir, "pool-way");
+
+// Out of the entrance hall, along the avenue to the gate, which is shut.
+new Walk()
+  .call("place", { at: [11.2, -0.16, -29.4], yaw: 270, pitch: 0 })
+  .ahead(1055)
+  .check("/feet/0", "lt", -8)
+  .turn(-90)
+  .ahead(410)
+  .turn(90)
+  .ahead(1500)
+  .check("/area", "eq", "F/gate")
+  .ahead(1500)
+  .check("/feet/0", "gt", -61.4)
+  .check("/feet/0", "lt", -60)
+  // and to the bicycles
+  .call("place", { at: [-9, -0.16, -35.5], yaw: 270, pitch: 0 })
+  .ahead(420)
+  .check("/area", "eq", "F/bikes")
+  .save(dir, "gate");
+
+// The clubhouse: along the lower gallery and into its rooms, up the stairs, and into those above.
+const clubs = (x, up, y) => [-60 + x, up, 17 - y];
+const clubhouse = new Walk().call("place", { at: clubs(23, -0.16, 0.9), yaw: 270, pitch: 0 }).ahead(330).check("/area", "eq", "E-1F/gallery").check("/feet/1", "gt", -0.05);
+const clubrooms = (floor, up, count) => {
+  for (let i = 0; i < count; i++) {
+    const id = `${floor}/${floor[2]}0${i + 1}`;
+    clubhouse.call("place", { at: clubs(4.5 * i + 0.8, up, 0.9), yaw: 0, pitch: 0 }).wait(10).check("/focus", "eq", id + "/door").use().wait(130).ahead(130).check("/area", "eq", id).check("/feet/1", "gt", up - 0.05);
+  }
+};
+clubrooms("E-1F", 0, 4);
+clubhouse
+  .call("place", { at: clubs(19.55, -0.16, 7.6), yaw: 180, pitch: 0 })
+  .ahead(470)
+  .check("/feet/1", "gt", 2.85)
+  .check("/area", "eq", "E-2F/gallery")
+  .turn(90)
+  .ahead(260)
+  .check("/feet/1", "gt", 2.85)
+  .check("/area", "eq", "E-2F/gallery");
+clubrooms("E-2F", 2.9, 3);
+clubhouse
+  // The last door stays shut, and the railing keeps everybody up there.
+  .call("place", { at: clubs(14.3, 2.9, 0.9), yaw: 0, pitch: 0 })
+  .ahead(150)
+  .check("/area", "eq", "E-2F/gallery")
+  .turn(90)
+  .turn(90)
+  .ahead(200)
+  .check("/feet/1", "gt", 2.85)
+  .save(dir, "clubhouse");
+
+// Across the yard: up on the podium, over the track, to tennis and to basketball.
+new Walk()
+  .call("place", { at: [25, -0.16, 6.6], yaw: 180, pitch: 0 })
+  .ahead(190)
+  .check("/feet/1", "gt", 0.75)
+  .check("/area", "eq", "G/yard")
+  .call("place", { at: [40, -0.16, 14], yaw: 180, pitch: 0 })
+  .ahead(1500)
+  .check("/feet/2", "gt", 40)
+  .check("/area", "eq", "G/yard")
+  .call("place", { at: [86, -0.16, 24.9], yaw: 180, pitch: 0 })
+  .wait(10)
+  .check("/focus", "eq", "G/tennis/gate")
+  .use()
+  .wait(130)
+  .ahead(180)
+  .check("/area", "eq", "G/tennis")
+  .call("place", { at: [-39.5, -0.16, 42], yaw: 270, pitch: 0 })
+  .ahead(250)
+  .check("/area", "eq", "G/hoops")
+  .save(dir, "yard");
+
+// Nobody leaves: at each side of the plot the wall holds.
+const wall = new Walk();
+for (const [x, z, yaw, i, op, limit] of [[-20, 104, 180, 2, "lt", 110], [104, 60, 90, 0, "lt", 110], [30, -53, 0, 2, "gt", -60], [-55, 66, 270, 0, "gt", -62], [-55, -8, 270, 0, "gt", -62]]) {
+  wall.call("place", { at: [x, -0.16, z], yaw, pitch: 0 }).ahead(620).check(`/feet/${i}`, op, limit).check("/feet/1", "gt", -0.3);
+}
+wall.save(dir, "wall");

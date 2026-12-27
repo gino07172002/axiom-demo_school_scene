@@ -76,12 +76,12 @@ const good = {
   // A1-2
   "two-storeys": { change: high(2), walk: () => climb("A", 2) },
   "four-storeys": { change: high(4), walk: () => climb("A", 4) },
-  // A1-3, turned by a right angle: its north side looks west.
+  // A1-3, turned round: its north side looks south.
   annex: {
-    change: annex([78, 0, 90], 90),
+    change: annex([45, 0, 84], 180),
     walk: () =>
       new Walk()
-        .call("place", { at: [64, 0, 88.2], yaw: 90, pitch: 0 })
+        .call("place", { at: [43.2, 0, 98], yaw: 0, pitch: 0 })
         .ahead(140)
         .check("/focus", "eq", "X-1F/corridor/0/exit-west")
         .use()
@@ -93,11 +93,16 @@ const good = {
   hut: {
     change: (dir) => {
       edit(dir, "site/buildings/x.json", () => ({ id: "X", spaces: [{ id: "hut", room: "council", at: [0, 0, 0], yaw: 90, name: "小屋" }] }));
-      edit(dir, "site/campus.json", (c) => void c.buildings.push({ file: "x", at: [-30, 0, 30], yaw: 0 }));
+      edit(dir, "site/campus.json", (c) => void c.buildings.push({ file: "x", at: [-20, 0, 99], yaw: 0 }));
     },
     walk: () => new Walk().call("time", { id: "night", seconds: 0 }).call("go", { id: "X/hut" }).wait(10).check("/area", "eq", "X/hut").check("/area_name", "eq", "小屋").check("/lamps_on", "eq", [...lamps, "X/hut"]),
   },
 };
+
+// Where a building that is added stands in the list, and a stop of the tour that is a room.
+const read = (file) => JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
+const last = read("site/campus.json").buildings.length;
+const stop = read("site/presentation.json").tour.findIndex((t) => t.room);
 
 const floor2 = (change) => (dir) => edit(dir, "site/floors/a-2f.json", (f) => void change(f));
 const classroom = (change) => (dir) => edit(dir, "kit/rooms/classroom.json", (r) => void change(r));
@@ -116,12 +121,12 @@ const bad = {
   "a floor used twice": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.floors[1] = "a-1f")), "site/buildings/a.json: floors[1]: ", "used twice"],
   "a corridor bay that is not there": [floor2((f) => (f.corridor = { 13: "exit" })), "site/floors/a-2f.json: corridor.13: ", "13 bays wide"],
   "an unknown corridor": [floor2((f) => (f.corridor = { 0: "gate" })), "site/floors/a-2f.json: corridor.0: ", "no kind gate"],
-  "a building in a building": [annex([15, 0, 0], 0), "site/campus.json: buildings[4].at: ", "stands in buildings[0]"],
-  "a building outside the plot": [annex([100, 0, 0], 0), "site/campus.json: buildings[4].at: ", "outside the plot"],
+  "a building in a building": [annex([15, 0, 0], 0), `site/campus.json: buildings[${last}].at: `, "stands in buildings[0]"],
+  "a building outside the plot": [annex([100, 0, 0], 0), `site/campus.json: buildings[${last}].at: `, "outside the plot"],
   "an unknown module": [classroom((r) => (r.parts[1].mesh = "classroom.fitt")), "kit/rooms/classroom.json: parts[1].mesh: ", "no module classroom.fitt"],
   "an arrival inside a desk": [classroom((r) => (r.arrive.at = [2.7, 0, -0.8])), "kit/rooms/classroom.json: arrive: ", "stands inside"],
   "a start in the air": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.spawn.at[1] = 1)), "site/presentation.json: spawn: ", "no floor"],
-  "a tour to nowhere": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.tour[2].room = "A-9F/x")), "site/presentation.json: tour[2].room: ", "there is no room"],
+  "a tour to nowhere": [(dir) => edit(dir, "site/presentation.json", (p) => void (p.tour[stop].room = "A-9F/x")), `site/presentation.json: tour[${stop}].room: `, "there is no room"],
   "a word that means nothing": [floor2((f) => (f.bays[1].rooom = "art")), "site/floors/a-2f.json", "unknown field `rooom`"],
   "no sound": [classroom((r) => (r.use[2].sound = "clack")), "kit/rooms/classroom.json: use[2].sound: ", "no clip clack"],
   "a window without a size": [classroom((r) => (r.daylight.size = [8, 0])), "kit/rooms/classroom.json: daylight: ", "must be positive"],
@@ -131,7 +136,7 @@ const bad = {
   "an unknown backdrop": [(dir) => edit(dir, "site/campus.json", (c) => void (c.backdrop = ["site.farr"])), "site/campus.json: backdrop[0]: ", "no module site.farr"],
   "a lamp without a size": [(dir) => edit(dir, "kit/corridors.json", (c) => void (c.lamps.light.size = [4, 0])), "kit/corridors.json: lamps.light: ", "must be positive"],
   "an unknown thing on the roof": [(dir) => edit(dir, "site/buildings/a.json", (b) => void (b.roof.parts[2].mesh = "roof.tnak")), "site/buildings/a.json: roof.parts[2].mesh: ", "no module roof.tnak"],
-  "a building askew": [annex([78, 0, 90], 30), "site/campus.json: buildings[4].yaw: ", "right angles"],
+  "a building askew": [annex([45, 0, 84], 30), `site/campus.json: buildings[${last}].yaw: `, "right angles"],
   "a window askew": [(dir) => edit(dir, "kit/rooms/club.json", (r) => void (r.daylight.yaw = 45)), "kit/rooms/club.json: daylight: ", "right angles"],
   "a room in a room": [gym((b) => (b.spaces[5].at = [0, 0, -9])), "site/buildings/c.json: spaces[6].at: ", "stands in spaces[5]"],
   "a room beside nothing": [gym((b) => (b.spaces[3].beside = "arenaa")), "site/buildings/c.json: spaces[3].beside: ", "no other space arenaa"],
@@ -145,6 +150,10 @@ const bad = {
   "a shader for nothing": [(dir) => edit(dir, "site/materials.json", (m) => void (m["pool.watr"] = m["pool.water"])), "site/materials.json: pool.watr: ", "no module pool.watr"],
   "a light for no parameter": [(dir) => edit(dir, "site/materials.json", (m) => void (m["pool.water"].lit = { lamp: 1 })), "site/materials.json: pool.water.lit: ", "no parameter lamp"],
   "a sky without a shader": [(dir) => edit(dir, "site/materials.json", (m) => void delete m["sky.dome"]), "site/campus.json: sky: ", "no shader for sky.dome"],
+  "a lamp in the moonlight": [(dir) => edit(dir, "kit/rooms/bikes.json", (r) => void (r.moonlit = true)), "kit/rooms/bikes.json: moonlit: ", "has no lamps"],
+  "moonlight in a room": [(dir) => edit(dir, "kit/rooms/yard.json", (r) => void delete r.outside), "kit/rooms/yard.json: moonlit: ", "only what is outside"],
+  "a yard beside something": [(dir) => edit(dir, "site/buildings/g.json", (b) => void (b.spaces[0].beside = "tennis")), "site/buildings/g.json: spaces[0].beside: ", "no lamps shine in there"],
+  "an unknown tree": [(dir) => edit(dir, "site/campus.json", (c) => void (c.ground[2].mesh = "tree.oka.2")), "site/campus.json: ground[2].mesh: ", "no module tree.oka.2"],
   "a storey without a number": [high(7), "kit/rooms/stair.json: parts[5].mesh: ", "no module stair.number.7"],
 };
 

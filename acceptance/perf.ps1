@@ -63,7 +63,8 @@ $views = @(
     @{ name = 'roof'; pose = @{ at = @(8, 10.86, -8.9); yaw = 90; pitch = 0 } },
     @{ name = 'arena'; pose = @{ at = @(78.2, 0, -16.4); yaw = 32; pitch = 4 } },
     @{ name = 'stage'; pose = @{ at = @(85, 1, -50.6); yaw = 170; pitch = -2 } },
-    @{ name = 'pool'; pose = @{ at = @(76.3, 1.3, 1.8); yaw = 122; pitch = -6 } }
+    @{ name = 'pool'; pose = @{ at = @(76.3, 1.3, 1.8); yaw = 122; pitch = -6 } },
+    @{ name = 'avenue'; pose = @{ at = @(-59.6, -0.16, -20.4); yaw = 88; pitch = 4 } }
 )
 $meter = $null
 try {

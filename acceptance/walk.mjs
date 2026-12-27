@@ -60,7 +60,7 @@ export class Walk {
 export const lamps = [1, 2, 3].flatMap((n) => {
   const rooms = [1, 2, 3, 4].map((k) => `${n}-${k}`);
   return [...rooms, "corridor", n === 3 ? "council" : "store", "wc-men", "wc-women"].map((id) => `A-${n}F/${id}`);
-}).concat("A-RF/corridor", ["corridor", "entrance", "health", "office", "principal", "staff", "wide"].map((id) => `B-1F/${id}`), ["art", "broadcast", "computer", "corridor", "homeec", "library"].map((id) => `B-2F/${id}`), ["corridor", "film", "music", "music-prep", "science", "science-prep"].map((id) => `B-3F/${id}`), "B-RF/corridor", ["arena", "club-1", "club-2", "entrance", "lobby", "men", "stage", "store", "way-a", "way-b", "women"].map((id) => `C/${id}`), ["men", "plant", "shower", "women"].map((id) => `D/${id}`));
+}).concat("A-RF/corridor", ["corridor", "entrance", "health", "office", "principal", "staff", "wide"].map((id) => `B-1F/${id}`), ["art", "broadcast", "computer", "corridor", "homeec", "library"].map((id) => `B-2F/${id}`), ["corridor", "film", "music", "music-prep", "science", "science-prep"].map((id) => `B-3F/${id}`), "B-RF/corridor", ["arena", "club-1", "club-2", "entrance", "lobby", "men", "stage", "store", "way-a", "way-b", "women"].map((id) => `C/${id}`), ["men", "plant", "shower", "women"].map((id) => `D/${id}`), ["101", "102", "103", "104", "gallery"].map((id) => `E-1F/${id}`), ["201", "202", "203", "gallery"].map((id) => `E-2F/${id}`), "F/bikes", "F/gate");
 
 /** From the ground floor's corridor of a building over all its stairs and out on the roof.
  * `stairs` is the id of their room and `x` where it begins; the building's front stands at `z`. */

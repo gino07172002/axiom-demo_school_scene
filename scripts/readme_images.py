@@ -55,6 +55,15 @@ PICTURES = {
     "plant-noon": ("shots/noon-pool-plant", 34),
     "poolroom-noon": ("shots/noon-pool-men", 34),
     "pool-night": ("shots/night-pool-far", 34),
+    "above-noon": ("shots/noon-out-above", 34),
+    "avenue-noon": ("shots/noon-out-avenue", 34),
+    "gate-evening": ("shots/evening-out-gate", 34),
+    "podium-noon": ("shots/noon-out-podium", 34),
+    "bikes-night": ("shots/night-out-bikes", 34),
+    "hoops-noon": ("shots/noon-out-hoops", 34),
+    "yard-evening": ("shots/evening-out-yard", 34),
+    "clubs-morning": ("shots/morning-clubs-front", 34),
+    "band-morning": ("shots/morning-clubs-band", 34),
     "prompt-door": ("live/prompt-door", 100),
 }
 only = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else PICTURES

@@ -107,7 +107,8 @@ pub struct Collider {
     pub rotation: Option<[f32; 4]>,
 }
 
-/// Lamps that one switch controls.
+/// Lamps that one switch controls. They are no entities: the engine takes 128 lights in a world, and
+/// the plugin gives it those that shine around the viewer (docs/ENGINE-GAPS.md E-51).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LampGroup {
@@ -152,23 +153,29 @@ pub struct Clock {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lamp {
-    /// Entity with `render.light`.
     pub id: String,
-    /// The box around what shines.
+    /// The middle of a rectangle that shines along its -z.
+    pub at: [f32; 3],
+    pub rotation: [f32; 4],
+    pub size: [f32; 2],
+    pub color: [f32; 3],
+    pub intensity: f32,
+    pub range: f32,
+    /// The box it stays in, along its axes: half its size, and its middle from `at`.
+    pub half: [f32; 3],
+    pub offset: [f32; 3],
+    /// The box from which its distance counts.
     pub min: [f32; 3],
     pub max: [f32; 3],
 }
 
-/// The light of the sky that comes in through the windows of rooms next to each other.
+/// The light of the sky that comes in through the windows of rooms next to each other. The time of
+/// day gives it its colour and strength.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Daylight {
-    /// Entity with `render.light`.
-    pub light: String,
+    pub light: Lamp,
     pub floor: String,
-    /// The box around the rooms.
-    pub min: [f32; 3],
-    pub max: [f32; 3],
 }
 
 /// The light between the walls of a room, as a picture taken inside it. The engine keeps eight of

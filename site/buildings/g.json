@@ -1,0 +1,8 @@
+{
+  "id": "G",
+  "spaces": [
+    { "id": "yard", "room": "yard", "at": [-37.5, -0.16, 80] },
+    { "id": "tennis", "room": "tennis", "at": [68, -0.16, 62] },
+    { "id": "hoops", "room": "hoops", "at": [-58.5, -0.16, 57] }
+  ]
+}

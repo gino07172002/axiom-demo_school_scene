@@ -10,5 +10,11 @@
     ],
     "lit": { "lamps": 1 }
   },
-  "poolshower.stream": { "shader": "stream.wgsl", "textures": ["water.png"], "blend": true, "parameters": [["lamps", 0]], "lit": { "lamps": 1 } }
+  "poolshower.stream": { "shader": "stream.wgsl", "textures": ["water.png"], "blend": true, "parameters": [["lamps", 0]], "lit": { "lamps": 1 } },
+  "tree.cherry.1": { "shader": "tree.wgsl", "mask": true, "parameters": [["lamps", 0]], "lit": { "lamps": 1 } },
+  "tree.cherry.2": { "shader": "tree.wgsl", "mask": true, "parameters": [["lamps", 0]], "lit": { "lamps": 1 } },
+  "tree.cherry.3": { "shader": "tree.wgsl", "mask": true, "parameters": [["lamps", 0]], "lit": { "lamps": 1 } },
+  "tree.oak.1": { "shader": "tree.wgsl", "mask": true, "parameters": [["lamps", 0]], "lit": { "lamps": 1 } },
+  "tree.oak.2": { "shader": "tree.wgsl", "mask": true, "parameters": [["lamps", 0]], "lit": { "lamps": 1 } },
+  "tree.ginkgo": { "shader": "tree.wgsl", "mask": true, "parameters": [["lamps", 0]], "lit": { "lamps": 1 } }
 }

@@ -43,7 +43,7 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 ## 加一棟建物
 
 1. 建立 `site/buildings/x.json` 和它的樓層檔。所有樓層的 `id` 在整個校園不能重複。
-2. 在 `site/campus.json` 的 `buildings` 加上 `{ "file": "x", "at": [78, 0, 90], "yaw": 90 }`。
+2. 在 `site/campus.json` 的 `buildings` 加上 `{ "file": "x", "at": [45, 0, 84], "yaw": 180 }`。
 
 `at` 是建物西南角的位置。建物不能重疊,也不能超出圍牆。
 
@@ -70,9 +70,26 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 移動或旋轉整棟只要改 `campus.json` 的 `at` 與 `yaw`。
 
+### 戶外的區域
+
+正門的並木、駐輪場、校庭、球場也是 `spaces`,房型寫 `"outside": true`(`site/buildings/f.json`、`g.json`)。這樣它們一樣有名字、導覽點與傳送點。
+
+- 沒有燈的戶外房型(校庭、網球場、籃球場)再加 `"moonlit": true`:夜裡和地面一樣由天空照亮,不必算燈光圖。這種房型不能有 `lamps`,也不能寫 `beside`。
+- 有燈的(並木、駐輪場、社團棟的走廊)照常寫 `lamps`。戶外的燈夜裡只存在燈光圖裡,白天打開看不出來。
+
+### 樹和其他單件
+
+不屬於任何房間的東西寫在 `site/campus.json` 的 `ground`,每件可以有位置與方向:
+
+```json
+{ "mesh": "tree.oak.2", "at": [24.2, -0.1, -21], "yaw": 130 }
+```
+
+樹有 `tree.cherry.1` 到 `3`、`tree.oak.1` 與 `2`、`tree.ginkgo`。一棵 500–900 面,種之前看一下 `report.json` 還剩多少。樹幹有碰撞,樹冠沒有。地面高度是 -0.16。
+
 ## 加一種房間
 
-複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/`:校舍與教室在 `kit.py`,廁所在 `wc.py`,一格寬的小房間在 `office.py`,屋頂設施在 `roof.py`,管理棟一樓在 `admin.py`,二、三樓的特別教室在 `special.py`,中庭植栽在 `court.py`,體育館的主館與舞台在 `gym.py`,其他房間、外牆與渡り廊下在 `annex.py`;每個 `@module` 函式產生一個 GLB。新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
+複製 `kit/rooms/classroom.json` 再改。座標以房間西南角的地板為原點,z 往北是負的(教室從 0 到 -7.5,走廊到 -10)。模型名稱來自 `blender/`:校舍與教室在 `kit.py`,廁所在 `wc.py`,一格寬的小房間在 `office.py`,屋頂設施在 `roof.py`,管理棟一樓在 `admin.py`,二、三樓的特別教室在 `special.py`,中庭植栽在 `court.py`,樹在 `trees.py`,校庭與球場在 `yard.py`,正門、駐輪場與街道在 `gate.py`,社團棟在 `clubhouse.py`,體育館的主館與舞台在 `gym.py`,其他房間、外牆與渡り廊下在 `annex.py`;每個 `@module` 函式產生一個 GLB。新增後執行 `.\scripts\build.ps1 -Kit -Only 模型名稱`。
 
 房型還有幾個選填欄位:
 
@@ -103,7 +120,7 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 ## 讓模型用自己的著色器
 
-`site/materials.json` 以模型名為鍵,`shader` 是 `site/shaders/` 裡的檔案,`textures` 是 `textures/` 裡的圖(最多 4 張),`parameters` 依序是著色器的 `params0` 到 `params3`(最多 16 個數字),`blend` 是半透明。目前有天空、泳池水面、淋浴的水三個。
+`site/materials.json` 以模型名為鍵,`shader` 是 `site/shaders/` 裡的檔案,`textures` 是 `textures/` 裡的圖(最多 4 張),`parameters` 依序是著色器的 `params0` 到 `params3`(最多 16 個數字),`blend` 是半透明,`mask` 是照模型原本的材質決定哪些面鏤空。目前有天空、泳池水面、淋浴的水、樹四種。引擎不接受迴圈與 `discard`。
 
 用自己的著色器的模型不拿燈光圖,受光要自己算。夜裡的燈只畫在燈光圖上,著色器看不到;`lit` 寫燈亮著時要改成多少的參數,例如 `"lit": { "lamps": 1 }`,房間或隔壁的燈打開時就會換過去。
 
@@ -124,7 +141,7 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 
 ## 換海報、通知、板書、遠景
 
-這些是排版出來的貼圖,內容都在 `textures/src/make.mjs`(HTML 與 Canvas)。改完執行 `node textures/src/make.mjs`(需要 Chrome 或 Edge),再執行 `.\scripts\build.ps1 -Kit`。圍牆外的街景由 `site/campus.json` 的 `backdrop` 指定。
+這些是排版出來的貼圖,內容都在 `textures/src/make.mjs`(HTML 與 Canvas)。改完執行 `node textures/src/make.mjs`(需要 Chrome 或 Edge),再執行 `.\scripts\build.ps1 -Kit`。圍牆外的街景由 `site/campus.json` 的 `backdrop` 指定;離中心約 380 m 以外會被天空穹頂蓋住。
 
 ## 建置時會檢查什麼
 
@@ -137,4 +154,4 @@ site/floors/a-2f.json: bays: the floor is 15 bays wide and the one below it (A-1
 - 自己的著色器:沒有這個模型、檔案或貼圖,參數超過 16 個,`lit` 改了不存在的參數
 - 找不到的房間、模型、音效、燈組、導覽房間,以及重複的 id
 
-驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、減成兩層樓、加到四層樓、加一棟有樓層的建物、一間自由擺放的小屋,並走一遍,只換一個模型檔,再確認 41 種錯誤都被拒絕。
+驗收:`.\acceptance\extend.ps1` 會在副本上實際換房間、減成兩層樓、加到四層樓、加一棟有樓層的建物、一間自由擺放的小屋,並走一遍,只換一個模型檔,再確認 45 種錯誤都被拒絕。

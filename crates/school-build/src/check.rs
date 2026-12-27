@@ -76,8 +76,8 @@ fn twice<'a>(names: impl Iterator<Item = &'a str>) -> Vec<(usize, String)> {
 /// Everything that can be told without placing anything.
 pub fn descriptions(s: &Source, p: &mut Problems) {
     p.check(!s.campus.buildings.is_empty(), CAMPUS, "buildings", || "the campus needs a building".into());
-    for (i, mesh) in s.campus.ground.iter().enumerate() {
-        module(s, p, mesh, CAMPUS, format!("ground[{i}]"));
+    for (i, thing) in s.campus.ground.iter().enumerate() {
+        part(s, p, CAMPUS, format!("ground[{i}]"), thing);
     }
     for (i, mesh) in s.campus.backdrop.iter().enumerate() {
         module(s, p, mesh, CAMPUS, format!("backdrop[{i}]"));
@@ -185,7 +185,11 @@ pub fn descriptions(s: &Source, p: &mut Problems) {
         let places = places.chain(room.sign.map(|_| ("sign".into(), "sign")));
         let roof = room.roof.iter().flat_map(|r| r.uses.iter().map(|u| (format!("roof/{}", u.id), u.mesh.as_str())).chain([("roof".into(), r.mesh.as_str())]));
         let places = places.chain(roof);
-        light(s, p, name, &file, places.chain(room.lamps.as_ref().map(|l| ("lamps".into(), l.fixture.as_str()))));
+        if room.moonlit {
+            p.check(room.outside && room.lamps.is_none(), &file, "moonlit", || "only what is outside and has no lamps can be".into());
+        } else {
+            light(s, p, name, &file, places.chain(room.lamps.as_ref().map(|l| ("lamps".into(), l.fixture.as_str()))));
+        }
         p.check((room.bays > 0) != room.size.is_some(), &file, "bays", || {
             "a room is at least one bay wide, or has a size instead of bays".into()
         });
@@ -291,6 +295,7 @@ fn spaces(s: &Source, p: &mut Problems, file: &str, building: &Building) {
         }
         let Some(room) = s.rooms.get(&space.room) else { continue };
         numbered(s, p, (&space.room, room), 0, 1);
+        p.check(!room.moonlit || space.beside.is_none(), file, at("beside"), || format!("{} is moonlit: no lamps shine in there", space.room));
         p.check(!room.stairs, file, at("room"), || format!("{} leads to a storey above, and there is none", space.room));
         let to = |group: &Option<String>| group.as_deref() == Some("corridor");
         let switched = |u: &UsePart| matches!(&u.action, Use::Switch { group } if group == "corridor");

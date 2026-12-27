@@ -13,7 +13,8 @@ use std::{
 #[serde(deny_unknown_fields)]
 pub struct Campus {
     pub title: String,
-    pub ground: Vec<String>,
+    /// What the buildings stand on, and what stands between them.
+    pub ground: Vec<Part>,
     /// What only shows in the distance, beyond where anybody gets.
     #[serde(default)]
     pub backdrop: Vec<String>,
@@ -115,6 +116,10 @@ pub struct Room {
     /// It has no walls: the sky lights it as it does the yard.
     #[serde(default)]
     pub outside: bool,
+    /// Outdoors, where no lamps shine: at night the sky lights it as it does the ground, and there
+    /// are no pictures of the light on it.
+    #[serde(default)]
+    pub moonlit: bool,
     pub parts: Vec<Part>,
     pub lamps: Option<Lamps>,
     /// One can wade in it.
@@ -164,6 +169,9 @@ pub struct Material {
     /// What is behind it shows through.
     #[serde(default)]
     pub blend: bool,
+    /// Its surfaces stay cut out or solid as the model has them.
+    #[serde(default)]
+    pub mask: bool,
 }
 
 fn four() -> f32 {

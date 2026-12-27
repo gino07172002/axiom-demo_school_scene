@@ -5,14 +5,15 @@ use crate::{
     walk::{Input, Walker},
 };
 use anyhow::{ensure, Context, Result};
+use axiom_core::{AreaLight, AreaShape, LightClip, LightKind, RenderLight};
 use axiom_runtime::{
     plugin_hud::Hud,
-    presentation::RenderFrame,
+    presentation::{RenderFrame, SceneLight},
     world::{ActionMap, RuntimeState, RuntimeSystem, FIXED_DT},
 };
 use glam::{Quat, Vec3};
 use rapier3d::prelude::ColliderHandle;
-use school_schema::{distance, Interact, Site, Sky, TimeOfDay, Use, CAMERA, HUM, INTERACT, LIT, PROBE, SITE, SKY, STEPS, SUN, WADING};
+use school_schema::{distance, Interact, Lamp, Site, Sky, TimeOfDay, Use, CAMERA, HUM, INTERACT, LIT, PROBE, SITE, SKY, STEPS, SUN, WADING};
 use serde_json::{json, Value};
 use std::{any::Any, collections::{BTreeMap, HashMap}, sync::Arc};
 
@@ -176,6 +177,8 @@ pub struct Play {
     lit_time: usize,
     /// By entity in `site.baked`, the lamp groups there.
     baked: HashMap<String, Vec<usize>>,
+    /// The lamps and windows that light what the viewer sees.
+    shining: Vec<SceneLight>,
 }
 
 impl Play {
@@ -213,10 +216,9 @@ impl Play {
                 other_way: false,
             });
         }
-        let lamps = site.lamps.iter().flat_map(|g| g.lit.iter().chain(g.lights.iter().map(|l| &l.id)));
-        let windows = site.daylights.iter().map(|d| &d.light);
+        let lit = site.lamps.iter().flat_map(|g| &g.lit);
         let distant = site.distant.iter().flat_map(|d| [&d.near, &d.far]);
-        for id in lamps.chain(windows).chain(distant) {
+        for id in lit.chain(distant) {
             ensure!(state.compiled.indices.contains_key(id), "{SITE} names an unknown entity {id}");
         }
         let slot = |id: &str| state.compiled.indices.get(id).copied().with_context(|| format!("no entity {id}"));
@@ -254,8 +256,12 @@ impl Play {
             change: None,
             lit_time: 0,
             baked,
+            shining: vec![],
             site,
         };
+        for light in play.site.lamps.iter().flat_map(|g| &g.lights).chain(play.site.daylights.iter().map(|d| &d.light)) {
+            scene_light(light).light.validate().with_context(|| format!("{SITE}: the light {}", light.id))?;
+        }
         play.lamps.fill(play.site.times[0].lamps);
         play.apply_outside(state)?;
         play.apply_lamps(state)?;
@@ -268,7 +274,7 @@ impl Play {
         Ok(play)
     }
 
-    /// The sun, the light in the windows and the clocks.
+    /// The sun and the clocks.
     fn apply_outside(&self, state: &mut RuntimeState) -> Result<()> {
         let now = &self.outside;
         // Light shines along the entity's -z.
@@ -279,11 +285,6 @@ impl Play {
         let light = state.compiled.entities[self.sun_slot].light.as_mut();
         let light = light.context("the sun needs render.light")?;
         (light.color, light.intensity) = (now.color.to_array(), now.intensity);
-        for window in &self.site.daylights {
-            let light = state.compiled.entities[state.compiled.indices[&window.light]].light.as_mut();
-            let light = light.with_context(|| format!("{} needs render.light", window.light))?;
-            (light.color, light.intensity) = (now.sky_color.to_array(), now.sky);
-        }
         for clock in &self.site.clocks {
             for (id, minutes) in [(&clock.hour, 720.0), (&clock.minute, 60.0)] {
                 let slot = state.compiled.indices[id];
@@ -389,7 +390,7 @@ impl Play {
         let here = area.map(|a| &a.floor);
         let shines = |floor: &String| here.map_or(true, |f| f == floor);
         let night = self.night();
-        let mut near: Vec<(f32, &str)> = vec![];
+        let mut lamps = vec![];
         for (group, on) in self.site.lamps.iter().zip(&self.lamps) {
             for id in &group.lit {
                 set_enabled(state, id, *on)?;
@@ -400,9 +401,7 @@ impl Play {
                 if *on && !night && shines(&group.floor) {
                     let unseen = area.is_none() && out_of_view(eye, forward, lamp.min, lamp.max);
                     let last = if unseen { 1000.0 } else { 0.0 };
-                    near.push((last + own * distance(eye.to_array(), lamp.min, lamp.max), &lamp.id));
-                } else {
-                    set_enabled(state, &lamp.id, false)?;
+                    lamps.push((last + own * distance(eye.to_array(), lamp.min, lamp.max), lamp));
                 }
             }
         }
@@ -410,16 +409,15 @@ impl Play {
             Quality::High => self.site.lamp_budget,
             Quality::Low => self.site.lamp_budget.div_ceil(2),
         };
-        enable_nearest(state, near, budget)?;
-        let mut near: Vec<(f32, &str)> = vec![];
+        let mut windows = vec![];
         for window in &self.site.daylights {
             if self.outside.sky > 0.0 && shines(&window.floor) {
-                near.push((distance(eye.to_array(), window.min, window.max), &window.light));
-            } else {
-                set_enabled(state, &window.light, false)?;
+                windows.push((distance(eye.to_array(), window.light.min, window.light.max), &window.light));
             }
         }
-        enable_nearest(state, near, self.site.daylight_budget)?;
+        let sky = (self.outside.sky_color, self.outside.sky);
+        let windows = nearest(windows, self.site.daylight_budget).map(|l| window_light(l, sky));
+        self.shining = nearest(lamps, budget).map(scene_light).chain(windows).collect();
         for thing in &self.site.distant {
             // A little further back than there, so that it does not flicker at the border.
             let was_far = state.disabled_entities.contains(&thing.near);
@@ -658,13 +656,30 @@ fn out_of_view(eye: Vec3, forward: Vec3, min: [f32; 3], max: [f32; 3]) -> bool {
     })
 }
 
-/// Of all these lights only the nearest shine.
-fn enable_nearest(state: &mut RuntimeState, mut lights: Vec<(f32, &str)>, budget: usize) -> Result<()> {
-    lights.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
-    for (n, (_, id)) in lights.into_iter().enumerate() {
-        set_enabled(state, id, n < budget)?;
-    }
-    Ok(())
+/// So many of these lights, those with the least distance.
+fn nearest(mut lights: Vec<(f32, &Lamp)>, budget: usize) -> impl Iterator<Item = &Lamp> {
+    lights.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
+    lights.into_iter().take(budget).map(|(_, light)| light)
+}
+
+/// The same of a window through which a sky of this colour and strength shines.
+pub fn window_light(l: &Lamp, (color, intensity): (Vec3, f32)) -> SceneLight {
+    let mut light = scene_light(l);
+    (light.light.color, light.light.intensity) = (color.to_array(), intensity);
+    light
+}
+
+/// As the engine makes one of an entity with `render.light`.
+pub fn scene_light(l: &Lamp) -> SceneLight {
+    let turn = Quat::from_array(l.rotation);
+    let light = RenderLight {
+        kind: LightKind::Area,
+        range: Some(l.range),
+        area: Some(AreaLight { shape: AreaShape::Rect, size: l.size }),
+        clip: Some(LightClip { half: l.half, offset: l.offset }),
+        ..RenderLight::directional(l.color, l.intensity, false)
+    };
+    SceneLight { id: l.id.clone(), light, position: l.at.into(), direction: turn * Vec3::NEG_Z, right: turn * Vec3::X }
 }
 
 impl RuntimeSystem for Play {
@@ -721,9 +736,11 @@ impl RuntimeSystem for Play {
         if let Some(fov) = fov {
             view.camera.projection = axiom_core::Projection::Perspective { fov_degrees: fov };
         }
+        frame.scene_lights.extend(self.shining.iter().cloned());
         let template = &state.compiled.entities[self.probe_slot].reflection_probe;
         let shining: &[bool] = if self.night() { &[] } else { &self.lamps };
-        let baking = template.as_ref().is_some_and(|t| self.probes.extract(&self.site, shining, state, t, frame));
+        let sky = (self.outside.sky_color, self.outside.sky);
+        let baking = template.as_ref().is_some_and(|t| self.probes.extract(&self.site, shining, sky, t, frame));
         let area = self.site.areas.iter().find(|a| a.holds(eye.to_array()));
         for mesh in &mut frame.meshes {
             if let (Some(material), true) = (&mut mesh.material, self.night()) {

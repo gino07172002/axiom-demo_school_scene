@@ -1,0 +1,7 @@
+{
+  "id": "F",
+  "spaces": [
+    { "id": "gate", "room": "avenue", "at": [-62, -0.16, -15.2] },
+    { "id": "bikes", "room": "bikes", "at": [-34, -0.16, -31] }
+  ]
+}

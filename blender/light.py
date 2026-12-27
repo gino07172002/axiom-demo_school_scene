@@ -35,7 +35,7 @@ OWN_SHADER = set()
 # Change this when the way it is worked out changes.
 RECIPE = 13
 # Materials with holes that have a colour. They keep no light off, but are seen in it.
-FILMS = ("court.lines", "net", "wire")
+FILMS = ("court.lines", "net", "wire", "leaves.fallen")
 # The walls where a building ends; every storey has them.
 ENDS = ("end.west", "end.east")
 # By picture: its name and size, so names must tell pictures apart.
@@ -521,7 +521,7 @@ def main():
                 spaces.setdefault(space["room"], (space, building))
     # One that stands nowhere has no light.
     kinds = {name: kind for name, kind in kinds.items() if "size" not in kind or name in spaces}
-    names = [*kinds, "corridor"]
+    names = [*(name for name, kind in kinds.items() if not kind.get("moonlit")), "corridor"]
     found = {}
     for name in [n for n in names if len(args) < 3 or n in args[2:]]:
         kind = kinds.get(name)
